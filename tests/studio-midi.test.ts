@@ -1,7 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { assignMidi, cropNotes, DEFAULT_MIDI_MAP, splitNotes, type MidiNote } from "../src/mini-apps/studio/model";
-import { parseMidi, preferMpk } from "../src/mini-apps/studio/midi";
-import { drumPiece } from "../src/mini-apps/studio/instruments";
+import {
+  applyProgram,
+  armForRecord,
+  assignMidi,
+  catchKnob,
+  createProject,
+  cropNotes,
+  DEFAULT_MIDI_MAP,
+  knobReadout,
+  sanitizeProject,
+  setTrack,
+  splitNotes,
+  type MidiNote,
+  type Project,
+  type Track,
+} from "../src/mini-apps/studio/model";
+import { padCcSlot, parseMidi, preferMpk } from "../src/mini-apps/studio/midi";
+import { drumPiece, padSlot } from "../src/mini-apps/studio/instruments";
 import { realizePerformance } from "../src/mini-apps/studio/notes";
 
 function note(partial: Partial<MidiNote> & Pick<MidiNote, "start" | "duration">): MidiNote {
@@ -45,6 +60,62 @@ describe("pulse studio midi", () => {
     expect(map[20]).toBe("volume");
     expect(map[70]).toBeUndefined();
     expect(map[71]).toBe("pan");
+  });
+
+  it("parses pitch bend, aftertouch, program change, and both pad banks", () => {
+    expect(parseMidi(Uint8Array.from([0xe0, 0, 64]))).toMatchObject({ type: "bend", value: 0 });
+    expect(parseMidi(Uint8Array.from([0xd0, 127]))).toMatchObject({ type: "pressure" });
+    expect(parseMidi(Uint8Array.from([0xc0, 3]))).toMatchObject({ type: "program", program: 3 });
+    expect(padSlot(36)).toBe(0);
+    expect(padSlot(44)).toBe(0);
+    expect(padSlot(51)).toBe(7);
+    expect(padCcSlot(16)).toBe(0);
+    expect(padCcSlot(24)).toBe(0);
+    expect(padCcSlot(70)).toBeNull();
+  });
+
+  it("gives saved Drums, Bass, and Synth Lead tracks a sound, once", () => {
+    const bare = (id: string, name: string, instrument?: string) => ({ id, name, color: "#fff", mute: false, solo: false, volume: 0.8, pan: 0, instrument });
+    const migrated = sanitizeProject({
+      name: "Old mix",
+      bpm: 124,
+      tracks: [bare("v", "Vocals"), bare("d", "Drums", "keys"), bare("b", "Bass"), bare("s", "Synth Lead"), bare("a", "Audio 5")],
+      clips: [],
+    } as unknown as Project);
+    expect(migrated.tracks.map((track) => track.instrument)).toEqual([null, "drums", "bass", "lead", null]);
+    const chosen = setTrack(migrated, "b", { instrument: null });
+    expect(sanitizeProject(chosen).tracks.find((track) => track.id === "b")?.instrument).toBeNull();
+    expect(sanitizeProject(chosen).tracks.find((track) => track.id === "d")?.instrument).toBe("drums");
+  });
+
+  it("does not let a knob at zero mute a track until it crosses the fader", () => {
+    const first = catchKnob(undefined, 0.8, 0);
+    expect(first.apply).toBe(false);
+    const mid = catchKnob(first.state, 0.8, 0.4);
+    expect(mid.apply).toBe(false);
+    const crossed = catchKnob(mid.state, 0.8, 0.9);
+    expect(crossed.apply).toBe(true);
+    expect(knobReadout("Drums", "volume", 0.5)).toBe("Drums volume -12.0 dB");
+  });
+
+  it("keeps the drum kit when a pad sends program change", () => {
+    const project = createProject();
+    const drums = project.tracks.find((track) => track.name === "Drums") as Track;
+    const bass = project.tracks.find((track) => track.name === "Bass") as Track;
+    expect(applyProgram(project, drums.id, 0).changed).toBe(false);
+    expect(applyProgram(project, drums.id, 0).project.tracks.find((track) => track.id === drums.id)?.instrument).toBe("drums");
+    const changed = applyProgram(project, bass.id, 2);
+    expect(changed.changed).toBe(true);
+    expect(changed.project.tracks.find((track) => track.id === bass.id)?.instrument).toBe("pad");
+    expect(changed.project.tracks.find((track) => track.id === drums.id)?.instrument).toBe("drums");
+  });
+
+  it("arms an existing instrument instead of discarding a recording", () => {
+    const project = createProject();
+    const vocals = project.tracks[0];
+    const armed = armForRecord(project, vocals.id);
+    expect(armed?.project.tracks.find((track) => track.instrument)?.armed).toBe(true);
+    expect(armed?.project.tracks.find((track) => track.name === "Drums")?.instrument).toBe("drums");
   });
 
   it("builds a clip from a performance", () => {

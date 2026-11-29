@@ -1,4 +1,4 @@
-import { paramsOf, scheduleMidiNotes } from "./instruments";
+import { padSlot, paramsOf, scheduleMidiNotes } from "./instruments";
 import {
   clipGainAt,
   isAudible,
@@ -204,7 +204,7 @@ export { makeSoftClip };
 
 function padSample(track: Track, pitch: number, bufferFor: (assetId: string) => AudioBuffer | undefined): AudioBuffer | null {
   if (track.instrument !== "sampler") return null;
-  const slot = pitch >= 36 && pitch <= 43 ? pitch - 36 : track.pads.findIndex((pad) => pad);
+  const slot = padSlot(pitch) ?? track.pads.findIndex((pad) => pad);
   const id = slot >= 0 ? track.pads[slot] : null;
   return id ? bufferFor(id) ?? null : null;
 }

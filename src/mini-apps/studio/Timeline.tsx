@@ -7,8 +7,11 @@ import {
   moveClips,
   projectEnd,
   setFade,
+  inferInstrument,
+  INSTRUMENTS,
   setTrack,
   snapTime,
+  type InstrumentId,
   trimClip,
   volumeDb,
   type Clip,
@@ -17,7 +20,7 @@ import {
 import { drawWaveform } from "./waveform";
 import type { Asset } from "./assets";
 
-const LANE_H = 112;
+const LANE_H = 136;
 
 interface Playback {
   playing: boolean;
@@ -43,6 +46,7 @@ interface Props {
   activeTrackId: string | null;
   onActive: (id: string) => void;
   onEditMidi: (id: string) => void;
+  onNotice: (text: string) => void;
 }
 
 export default function Timeline({
@@ -62,6 +66,7 @@ export default function Timeline({
   activeTrackId,
   onActive,
   onEditMidi,
+  onNotice,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const sideRef = useRef<HTMLDivElement>(null);
@@ -344,14 +349,46 @@ export default function Timeline({
                     }}
                   />
                   <div className="pulse-ms">
-                    {track.instrument && (
-                      <button type="button" className={track.armed ? "arm on" : "arm"} aria-pressed={track.armed} aria-label={`Record arm ${track.name}`} onClick={() => { onActive(track.id); onCommit(setTrack(project, track.id, { armed: !track.armed })); }}>R</button>
-                    )}
+                    <button
+                      type="button"
+                      className={track.armed ? "arm on" : "arm"}
+                      aria-pressed={track.armed}
+                      aria-label={`Record arm ${track.name}`}
+                      title={track.instrument ? "Record arm" : "Arm this track and give it an instrument"}
+                      onClick={() => {
+                        onActive(track.id);
+                        const arming = !track.armed;
+                        if (arming && !track.instrument) {
+                          const instrument = inferInstrument(track.name) ?? "keys";
+                          const label = INSTRUMENTS.find((item) => item.id === instrument)?.label ?? "Keys";
+                          onCommit(setTrack(project, track.id, { armed: true, instrument }));
+                          onNotice(`${track.name} is now ${label}.`);
+                          return;
+                        }
+                        onCommit(setTrack(project, track.id, { armed: arming }));
+                      }}
+                    >R</button>
                     <button type="button" className={track.mute ? "mute on" : "mute"} aria-pressed={track.mute} aria-label={`Mute ${track.name}`} onClick={() => onCommit(setTrack(project, track.id, { mute: !track.mute }))}>M</button>
                     <button type="button" className={track.solo ? "solo on" : "solo"} aria-pressed={track.solo} aria-label={`Solo ${track.name}`} onClick={() => onCommit(setTrack(project, track.id, { solo: !track.solo }))}>S</button>
                   </div>
                   <button type="button" className="pulse-remove" aria-label={`Remove ${track.name}`} onClick={() => onRemoveTrack(track.id)}>×</button>
                 </div>
+                <select
+                  className="pulse-sound"
+                  aria-label={`Sound for ${track.name}`}
+                  value={track.instrument ?? "audio"}
+                  onChange={(event) => {
+                    onActive(track.id);
+                    const value = event.target.value;
+                    const instrument = value === "audio" ? null : (value as InstrumentId);
+                    onCommit(setTrack(project, track.id, { instrument }));
+                  }}
+                >
+                  <option value="audio">Audio track</option>
+                  {INSTRUMENTS.map((item) => (
+                    <option key={item.id} value={item.id}>{item.label}</option>
+                  ))}
+                </select>
                 <Fader label={`Volume ${track.name}`} min={0} max={1} step={0.01} value={track.volume} text={volumeDb(track.volume)} color={track.color} onChange={(volume) => onPreview(setTrack(project, track.id, { volume }))} onCommit={(volume) => onCommit(setTrack(project, track.id, { volume }))} />
                 <Fader label={`Pan ${track.name}`} min={-1} max={1} step={0.01} value={track.pan} text={panText(track.pan)} color={track.color} onChange={(pan) => onPreview(setTrack(project, track.id, { pan }))} onCommit={(pan) => onCommit(setTrack(project, track.id, { pan }))} />
               </div>

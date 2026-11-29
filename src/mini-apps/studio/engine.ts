@@ -28,9 +28,11 @@ export class MixEngine {
   private levels: Levels = { peak: 0, rms: 0 };
   private timeData: Uint8Array<ArrayBuffer>;
   onFrame: (() => void) | null = null;
+  /** While true, playback continues past the last clip so a performance can be recorded. */
+  keepRunning: () => boolean = () => false;
 
   constructor() {
-    const ctx = new AudioContext();
+    const ctx = new AudioContext({ latencyHint: "interactive" });
     this.ctx = ctx;
     this.master = ctx.createGain();
     this.master.gain.value = 0.9;
@@ -46,6 +48,26 @@ export class MixEngine {
 
   get isPlaying(): boolean {
     return this.playing;
+  }
+
+  /** Instrument voices and the metronome sum here, ahead of the meter. */
+  get mixInput(): GainNode {
+    return this.master;
+  }
+
+  click(when: number, accent: boolean) {
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = "square";
+    osc.frequency.value = accent ? 1760 : 1200;
+    const at = Math.max(when, this.ctx.currentTime);
+    gain.gain.setValueAtTime(0.0001, at);
+    gain.gain.exponentialRampToValueAtTime(accent ? 0.18 : 0.1, at + 0.004);
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.045);
+    osc.connect(gain);
+    gain.connect(this.master);
+    osc.start(at);
+    osc.stop(at + 0.06);
   }
 
   getPlayhead(): number {
@@ -156,7 +178,7 @@ export class MixEngine {
       this.restart(loop.start);
       return;
     }
-    if (time > endOf(this.project) + 0.08) {
+    if (!this.keepRunning() && time > endOf(this.project) + 0.08) {
       this.pause();
       this.originPlayhead = 0;
       this.onFrame?.();

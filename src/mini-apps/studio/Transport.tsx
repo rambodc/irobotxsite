@@ -16,6 +16,11 @@ interface Props {
   onToggleLoop: () => void;
   onLoopBars: (bars: number) => void;
   onBpm: (bpm: number) => void;
+  recording: boolean;
+  counting: number | null;
+  metronome: boolean;
+  onRecord: () => void;
+  onMetronome: () => void;
 }
 
 export default function Transport({
@@ -28,6 +33,11 @@ export default function Transport({
   onToggleLoop,
   onLoopBars,
   onBpm,
+  recording,
+  counting,
+  metronome,
+  onRecord,
+  onMetronome,
 }: Props) {
   const clockRef = useRef<HTMLSpanElement>(null);
   const fracRef = useRef<HTMLElement>(null);
@@ -70,12 +80,16 @@ export default function Transport({
       <button type="button" className="pulse-stop" aria-label="Stop" onClick={onStop}>
         <Square size={12} fill="currentColor" />
       </button>
+      <button type="button" className={recording ? "pulse-rec on" : "pulse-rec"} aria-pressed={recording} aria-label={recording ? "Stop recording" : "Record"} onClick={onRecord}>
+        <span />
+      </button>
       <button type="button" className="pulse-play" aria-label={playing ? "Pause" : "Play"} onClick={onPlay}>
         {playing ? <Pause size={20} fill="currentColor" /> : <Play size={20} fill="currentColor" />}
       </button>
       <div className="pulse-time" aria-live="off">
         <span ref={clockRef}>00:00</span>
         <small ref={fracRef}>.000</small>
+        {counting != null && <em className="pulse-count">Count {counting}</em>}
       </div>
       <div className="pulse-readout">
         <span>Bar</span>
@@ -104,6 +118,9 @@ export default function Transport({
       <div className="pulse-gap" />
       <div className="pulse-readout">
         <span>Loop</span>
+        <button type="button" className={metronome ? "pulse-metro on" : "pulse-metro"} aria-pressed={metronome} onClick={onMetronome}>
+          {metronome ? "Click on" : "Click"}
+        </button>
         <div className="pulse-loops">
           <button type="button" className={project.loopOn ? "toggle on" : "toggle"} aria-pressed={project.loopOn} onClick={onToggleLoop}>
             {project.loopOn ? "On" : "Off"}

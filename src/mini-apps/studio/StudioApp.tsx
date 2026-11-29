@@ -18,10 +18,14 @@ import {
   copyClips,
   deleteClips,
   duplicateClips,
+  assignMidi,
+  beatLength,
   historyReducer,
   initialHistory,
+  isMidiClip,
   loopFromPlayhead,
   moveClips,
+  newId,
   pasteClips,
   placeClips,
   projectEnd,
@@ -32,13 +36,22 @@ import {
   splitAt,
   type ClipboardClip,
   type History,
+  type InstrumentId,
+  type MidiNote,
+  type MidiTarget,
   type Project,
+  type Track,
 } from "./model";
 import { decodeFile, decodeStored, isAudioFile, type Asset } from "./assets";
 import { MixEngine } from "./engine";
+import { MidiHub, type MidiMessage, type MidiStatus } from "./midi";
+import { realizePerformance, type OpenNote } from "./notes";
+import { InstrumentRack } from "./rack";
 import { clearStored, loadStored, saveStored } from "./store";
 import Timeline from "./Timeline";
 import Transport from "./Transport";
+import InstrumentStrip from "./InstrumentStrip";
+import PianoRoll from "./PianoRoll";
 import ExportDialog, { ShortcutsDialog } from "./ExportDialog";
 import "./studio.css";
 
@@ -102,6 +115,15 @@ export default function StudioApp({ profile }: { profile: Profile }) {
   const [saved, setSaved] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [dropTrack, setDropTrack] = useState<string | null>(null);
+  const [midiStatus, setMidiStatus] = useState<MidiStatus>("idle");
+  const [midiName, setMidiName] = useState<string | null>(null);
+  const [midiActivity, setMidiActivity] = useState(false);
+  const [learning, setLearning] = useState<MidiTarget | null>(null);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [recording, setRecording] = useState(false);
+  const [counting, setCounting] = useState<number | null>(null);
+  const [metronome, setMetronome] = useState(true);
+  const [rollId, setRollId] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const engineRef = useRef<MixEngine | null>(null);
   const playingRef = useRef(false);
@@ -109,6 +131,16 @@ export default function StudioApp({ profile }: { profile: Profile }) {
   const board = useRef<ClipboardClip[]>([]);
   const loaded = useRef(false);
   const actions = useRef<StudioActions | null>(null);
+  const hubRef = useRef<MidiHub | null>(null);
+  const rackRef = useRef<InstrumentRack | null>(null);
+  const recRef = useRef<{ on: boolean; finished: MidiNote[]; open: OpenNote[] }>({ on: false, finished: [], open: [] });
+  const clicksRef = useRef(new Set<number>());
+  const lastTweak = useRef(0);
+  const soundWarned = useRef(false);
+  const countTimer = useRef(0);
+  const tickRef = useRef(() => {});
+  const midiApply = useRef<(message: MidiMessage) => void>(() => {});
+  const recordRef = useRef<() => void>(() => {});
   const view = draft ?? history.present;
   const assetMap = useMemo(() => new Map(assets.map((asset) => [asset.id, asset])), [assets]);
   const assetMapRef = useRef(assetMap);
@@ -130,7 +162,9 @@ export default function StudioApp({ profile }: { profile: Profile }) {
         if (playingRef.current !== now) {
           playingRef.current = now;
           setPlaying(now);
+          if (!now) clicksRef.current.clear();
         }
+        tickRef.current();
       };
       engineRef.current = created;
     }
@@ -173,6 +207,176 @@ export default function StudioApp({ profile }: { profile: Profile }) {
   function seek(time: number) {
     playback.current.follow = true;
     engine().seek(Math.max(0, time));
+  }
+
+  function rack(): InstrumentRack {
+    const eng = engine();
+    if (!rackRef.current) rackRef.current = new InstrumentRack(eng.ctx, eng.mixInput, bufferFor);
+    rackRef.current.setBuffers(bufferFor);
+    return rackRef.current;
+  }
+
+  function editLive(project: Project) {
+    const now = performance.now();
+    setDraft(null);
+    dispatch((current) => {
+      if (now - lastTweak.current < 400) return { ...current, present: project };
+      lastTweak.current = now;
+      return historyReducer(current, { type: "commit", project });
+    });
+    setSaved(false);
+  }
+
+  function soundTargets(project: Project): Track[] {
+    const armed = project.tracks.filter((track) => track.instrument && track.armed);
+    if (armed.length) return armed;
+    const active = project.tracks.find((track) => track.id === activeId && track.instrument);
+    if (active) return [active];
+    const first = project.tracks.find((track) => track.instrument);
+    return first ? [first] : [];
+  }
+
+  function finishRecording() {
+    window.clearTimeout(countTimer.current);
+    setCounting(null);
+    if (!recRef.current.on && !recording) return;
+    recRef.current.on = false;
+    if (engineRef.current) engineRef.current.keepRunning = () => false;
+    setRecording(false);
+    const taken = realizePerformance(recRef.current.finished, recRef.current.open, playhead());
+    recRef.current = { on: false, finished: [], open: [] };
+    clicksRef.current.clear();
+    if (!taken) return;
+    const project = live.current.view;
+    const targets = project.tracks.filter((track) => track.instrument && track.armed);
+    const fallback = project.tracks.find((track) => track.id === activeId && track.instrument) ?? project.tracks.find((track) => track.instrument);
+    const tracks = targets.length ? targets : fallback ? [fallback] : [];
+    if (!tracks.length) {
+      setToast("Arm an instrument track to keep the recording.");
+      return;
+    }
+    const clips = tracks.map((track) => ({
+      id: newId(),
+      trackId: track.id,
+      assetId: "",
+      name: "MIDI",
+      start: Math.max(0, taken.start),
+      offset: 0,
+      duration: taken.duration,
+      fadeIn: 0,
+      fadeOut: 0,
+      notes: taken.notes.map((note) => ({ ...note, id: newId() })),
+    }));
+    commit({ ...project, clips: [...project.clips, ...clips] }, clips.map((clip) => clip.id));
+  }
+
+  async function toggleRecord() {
+    if (recording || counting != null) {
+      finishRecording();
+      if (engineRef.current?.isPlaying) {
+        engineRef.current.pause();
+        playingRef.current = false;
+        setPlaying(false);
+      }
+      return;
+    }
+    const eng = engine();
+    await eng.ctx.resume();
+    const beat = beatLength(live.current.view.bpm);
+    setCounting(4);
+    for (let index = 0; index < 4; index++) eng.click(eng.ctx.currentTime + index * beat, index === 0);
+    window.clearTimeout(countTimer.current);
+    countTimer.current = window.setTimeout(() => {
+      void (async () => {
+        setCounting(null);
+        clicksRef.current.clear();
+        if (!eng.isPlaying) {
+          playback.current.follow = true;
+          eng.keepRunning = () => true;
+          await eng.play(live.current.view, bufferFor);
+          playingRef.current = true;
+          setPlaying(true);
+        }
+        recRef.current = { on: true, finished: [], open: [] };
+        eng.keepRunning = () => recRef.current.on;
+        setRecording(true);
+      })();
+    }, beat * 4 * 1000);
+  }
+
+  function applyMidi(message: MidiMessage) {
+    const project = live.current.view;
+    const eng = engine();
+    if (eng.ctx.state === "suspended") {
+      void eng.ctx.resume();
+      if (!soundWarned.current) {
+        soundWarned.current = true;
+        setToast("Click the studio once so the browser can play sound.");
+      }
+    }
+    if (message.type === "cc") {
+      if (message.cc === 64) {
+        rack().sustain(message.value >= 0.5);
+        return;
+      }
+      if (learning) {
+        commit({ ...project, midiMap: assignMidi(project.midiMap, message.cc, learning) });
+        setLearning(null);
+        setToast(`Knob CC ${message.cc} controls ${learning}.`);
+        return;
+      }
+      const target = project.midiMap[message.cc];
+      const track = project.tracks.find((item) => item.id === activeId) ?? soundTargets(project)[0];
+      if (!target || !track) return;
+      const patch =
+        target === "pan"
+          ? { pan: message.value * 2 - 1 }
+          : { [target]: message.value };
+      editLive(setTrack(project, track.id, patch));
+      return;
+    }
+    const targets = soundTargets(project);
+    if (message.type === "noteon") {
+      for (const track of targets) rack().noteOn(track, message.note, message.velocity);
+      if (recRef.current.on) {
+        recRef.current.open = recRef.current.open.filter((note) => note.pitch !== message.note);
+        recRef.current.open.push({ pitch: message.note, velocity: message.velocity, start: eng.getPlayhead() });
+      }
+      return;
+    }
+    for (const track of targets) rack().noteOff(track, message.note);
+    if (recRef.current.on) {
+      const open = recRef.current.open.find((note) => note.pitch === message.note);
+      recRef.current.open = recRef.current.open.filter((note) => note.pitch !== message.note);
+      if (open) {
+        const end = eng.getPlayhead();
+        if (end - open.start >= 0.02) {
+          recRef.current.finished.push({
+            id: newId(),
+            pitch: open.pitch,
+            velocity: open.velocity,
+            start: open.start,
+            duration: end - open.start,
+          });
+        }
+      }
+    }
+  }
+
+  function scheduleClicks() {
+    const eng = engineRef.current;
+    if (!eng?.isPlaying || (!metronome && !recRef.current.on)) return;
+    const beat = beatLength(live.current.view.bpm);
+    const position = eng.getPlayhead();
+    const first = Math.ceil((position + 0.02) / beat);
+    for (let step = 0; step < 2; step++) {
+      const index = first + step;
+      if (clicksRef.current.has(index)) continue;
+      const when = eng.ctx.currentTime + (index * beat - position);
+      if (when < eng.ctx.currentTime) continue;
+      eng.click(when, index % 4 === 0);
+      clicksRef.current.add(index);
+    }
   }
 
   function undo() {
@@ -278,6 +482,22 @@ export default function StudioApp({ profile }: { profile: Profile }) {
     );
   }
 
+  async function loadPad(index: number, file: File) {
+    const project = live.current.view;
+    const track = project.tracks.find((item) => item.id === activeId) ?? project.tracks.find((item) => item.instrument) ?? project.tracks[0];
+    if (!track) return;
+    try {
+      const asset = await decodeFile(file, engine().ctx);
+      setAssets((current) => [...current, asset]);
+      const pads = [...track.pads];
+      pads[index] = asset.id;
+      commit(setTrack(live.current.view, track.id, { pads, instrument: track.instrument ?? "sampler" }));
+      setToast(`Pad ${index + 1} uses ${asset.name}.`);
+    } catch {
+      setToast("Couldn't decode that sample.");
+    }
+  }
+
   useLayoutEffect(() => {
     assetMapRef.current = assetMap;
     live.current = { view, selection, snap, pxPerSec, dialog, desktop, boot };
@@ -285,7 +505,28 @@ export default function StudioApp({ profile }: { profile: Profile }) {
     playback.current.pxPerSec = pxPerSec;
     playback.current.getPlayhead = readPlayhead;
     actions.current = { togglePlay, undo, redo, split, copy, paste, duplicate, removeSelected, nudge, commit, seek };
+    tickRef.current = scheduleClicks;
+    midiApply.current = applyMidi;
+    recordRef.current = () => void toggleRecord();
+    if (boot === "ready") rack().sync(view);
   });
+
+  useEffect(() => {
+    const hub = new MidiHub();
+    hubRef.current = hub;
+    hub.onChange = () => {
+      setMidiStatus(hub.status);
+      setMidiName(hub.deviceName);
+      setMidiActivity(hub.activity);
+    };
+    hub.onMessage = (message) => midiApply.current(message);
+    void hub.request();
+    return () => {
+      hub.close();
+      window.clearTimeout(countTimer.current);
+      rackRef.current?.silence();
+    };
+  }, []);
 
   function timeAt(clientX: number, clientY: number): number {
     const el = document.elementFromPoint(clientX, clientY);
@@ -432,6 +673,11 @@ export default function StudioApp({ profile }: { profile: Profile }) {
       if (!meta && key === "s") {
         event.preventDefault();
         run.split();
+        return;
+      }
+      if (!meta && key === "r" && !event.repeat) {
+        event.preventDefault();
+        recordRef.current();
         return;
       }
       if (!meta && key === "l" && !event.repeat) {
@@ -583,6 +829,16 @@ export default function StudioApp({ profile }: { profile: Profile }) {
           }}
         />
         <span className="pulse-saved">{saved ? "Saved" : ""}</span>
+        <button type="button" className={`pulse-midi-chip ${midiStatus}`} onClick={() => void hubRef.current?.request()}>
+          <i className={midiActivity ? "led on" : "led"} />
+          {midiStatus === "connected"
+            ? `${midiName ?? "MIDI"} connected`
+            : midiStatus === "unsupported"
+              ? "Web MIDI unavailable"
+              : midiStatus === "denied"
+                ? "MIDI permission blocked"
+                : "Connect MIDI"}
+        </button>
         <div className="pulse-grow" />
         <label className="pulse-pill pulse-check">
           <input type="checkbox" checked={snap} onChange={(event) => setSnap(event.target.checked)} />
@@ -635,6 +891,23 @@ export default function StudioApp({ profile }: { profile: Profile }) {
                 <button type="button" className="pulse-tool" aria-label="Redo" disabled={!history.future.length} onClick={redo}><Redo2 size={13} /></button>
               </div>
             </div>
+            <InstrumentStrip
+              track={view.tracks.find((track) => track.id === activeId) ?? view.tracks.find((track) => track.instrument) ?? view.tracks[0] ?? null}
+              learning={learning}
+              onInstrument={(id: InstrumentId | null) => {
+                const track = view.tracks.find((item) => item.id === activeId) ?? view.tracks.find((item) => item.instrument) ?? view.tracks[0];
+                if (track) commit(setTrack(view, track.id, { instrument: id }));
+              }}
+              onLearn={(target) => setLearning((current) => (current === target ? null : target))}
+              onPadFile={(index, file) => void loadPad(index, file)}
+              onClearPad={(index) => {
+                const track = view.tracks.find((item) => item.id === activeId) ?? view.tracks[0];
+                if (!track) return;
+                const pads = [...track.pads];
+                pads[index] = null;
+                commit(setTrack(view, track.id, { pads }));
+              }}
+            />
             <Timeline
               project={view}
               assets={assetMap}
@@ -649,6 +922,9 @@ export default function StudioApp({ profile }: { profile: Profile }) {
               onSelect={setSelection}
               onSeek={seek}
               onRemoveTrack={(id) => commit(removeTrack(view, id), selection.filter((clipId) => view.clips.some((clip) => clip.id === clipId && clip.trackId !== id)))}
+              activeTrackId={activeId}
+              onActive={setActiveId}
+              onEditMidi={setRollId}
             />
           </section>
           <Transport
@@ -658,10 +934,16 @@ export default function StudioApp({ profile }: { profile: Profile }) {
             getLevels={readLevels}
             onPlay={() => void togglePlay()}
             onStop={() => {
+              finishRecording();
               engine().stop();
               playingRef.current = false;
               setPlaying(false);
             }}
+            recording={recording}
+            counting={counting}
+            metronome={metronome}
+            onRecord={() => void toggleRecord()}
+            onMetronome={() => setMetronome((value) => !value)}
             onToggleLoop={() => commit({ ...view, loopOn: !view.loopOn })}
             onLoopBars={(bars) => commit({ ...view, loopOn: true, loop: loopFromPlayhead(view.bpm, playhead(), bars) })}
             onBpm={(value) => {
@@ -695,6 +977,17 @@ export default function StudioApp({ profile }: { profile: Profile }) {
         <ExportDialog project={view} bufferFor={bufferFor} onClose={() => setDialog(null)} />
       )}
       {dialog === "keys" && <ShortcutsDialog onClose={() => setDialog(null)} />}
+      {(() => {
+        const clip = view.clips.find((item) => item.id === rollId && isMidiClip(item));
+        return clip ? (
+          <PianoRoll
+            clip={clip}
+            bpm={view.bpm}
+            onChange={(notes) => editLive({ ...view, clips: view.clips.map((item) => (item.id === clip.id ? { ...item, notes } : item)) })}
+            onClose={() => setRollId(null)}
+          />
+        ) : null;
+      })()}
     </div>
   );
 }

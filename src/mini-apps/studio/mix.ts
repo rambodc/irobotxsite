@@ -1,10 +1,13 @@
+import { paramsOf, scheduleMidiNotes } from "./instruments";
 import {
   clipGainAt,
   isAudible,
+  isMidiClip,
   projectEnd,
   volumeGain,
   type Clip,
   type Project,
+  type Track,
 } from "./model";
 
 export interface ScheduledTrack {
@@ -130,6 +133,21 @@ export function scheduleMix(
     tracks.set(track.id, { gain, panLeft, panRight, output: merger });
     const same = project.clips.filter((clip) => clip.trackId === track.id);
     for (const clip of same) {
+      if (isMidiClip(clip) && track.instrument && clip.notes) {
+        scheduleMidiNotes(
+          ctx,
+          gain,
+          track.instrument,
+          clip.notes,
+          clip.start,
+          paramsOf(track),
+          from,
+          until,
+          when,
+          (pitch) => padSample(track, pitch, bufferFor),
+        );
+        continue;
+      }
       const buffer = bufferFor(clip.assetId);
       if (!buffer) continue;
       const clipEnd = clip.start + clip.duration;
@@ -183,3 +201,10 @@ export async function renderMix(
 }
 
 export { makeSoftClip };
+
+function padSample(track: Track, pitch: number, bufferFor: (assetId: string) => AudioBuffer | undefined): AudioBuffer | null {
+  if (track.instrument !== "sampler") return null;
+  const slot = pitch >= 36 && pitch <= 43 ? pitch - 36 : track.pads.findIndex((pad) => pad);
+  const id = slot >= 0 ? track.pads[slot] : null;
+  return id ? bufferFor(id) ?? null : null;
+}

@@ -40,6 +40,9 @@ interface Props {
   onSelect: (ids: string[]) => void;
   onSeek: (time: number) => void;
   onRemoveTrack: (id: string) => void;
+  activeTrackId: string | null;
+  onActive: (id: string) => void;
+  onEditMidi: (id: string) => void;
 }
 
 export default function Timeline({
@@ -56,6 +59,9 @@ export default function Timeline({
   onSelect,
   onSeek,
   onRemoveTrack,
+  activeTrackId,
+  onActive,
+  onEditMidi,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const sideRef = useRef<HTMLDivElement>(null);
@@ -138,6 +144,7 @@ export default function Timeline({
   }, [playback]);
 
   function sourceDuration(clip: Clip): number {
+    if (clip.notes) return clip.offset + clip.duration + 32;
     return assets.get(clip.assetId)?.duration ?? clip.offset + clip.duration;
   }
 
@@ -150,6 +157,7 @@ export default function Timeline({
       onSelect(selection.includes(clip.id) ? selection.filter((id) => id !== clip.id) : [...selection, clip.id]);
       return;
     }
+    onActive(clip.trackId);
     const ids = selection.includes(clip.id) ? selection : [clip.id];
     if (!selection.includes(clip.id)) onSelect(ids);
     const base = project;
@@ -315,7 +323,7 @@ export default function Timeline({
             {project.tracks.map((track) => (
               <div
                 key={track.id}
-                className={dropTrack === track.id ? "pulse-head drop" : "pulse-head"}
+                className={`${dropTrack === track.id ? "pulse-head drop" : "pulse-head"}${activeTrackId === track.id ? " active" : ""}`}
                 style={{ "--c": track.color } as CSSProperties}
                 data-track-id={track.id}
               >
@@ -325,13 +333,20 @@ export default function Timeline({
                     aria-label={`Track name ${track.name}`}
                     key={track.name}
                     defaultValue={track.name}
-                    onPointerDown={(event) => event.stopPropagation()}
+                    onFocus={() => onActive(track.id)}
+                    onPointerDown={(event) => {
+                      event.stopPropagation();
+                      onActive(track.id);
+                    }}
                     onBlur={(event) => {
                       const name = event.target.value.trim() || track.name;
                       if (name !== track.name) onCommit(setTrack(project, track.id, { name }));
                     }}
                   />
                   <div className="pulse-ms">
+                    {track.instrument && (
+                      <button type="button" className={track.armed ? "arm on" : "arm"} aria-pressed={track.armed} aria-label={`Record arm ${track.name}`} onClick={() => { onActive(track.id); onCommit(setTrack(project, track.id, { armed: !track.armed })); }}>R</button>
+                    )}
                     <button type="button" className={track.mute ? "mute on" : "mute"} aria-pressed={track.mute} aria-label={`Mute ${track.name}`} onClick={() => onCommit(setTrack(project, track.id, { mute: !track.mute }))}>M</button>
                     <button type="button" className={track.solo ? "solo on" : "solo"} aria-pressed={track.solo} aria-label={`Solo ${track.name}`} onClick={() => onCommit(setTrack(project, track.id, { solo: !track.solo }))}>S</button>
                   </div>
@@ -365,7 +380,7 @@ export default function Timeline({
             {project.tracks.map((track) => (
               <div key={track.id} className={dropTrack === track.id ? "pulse-lane drop" : "pulse-lane"} data-track-id={track.id} style={{ ["--beat" as string]: `${beat * pxPerSec}px`, ["--bar" as string]: `${bar * pxPerSec}px` }}>
                 {project.clips.filter((clip) => clip.trackId === track.id).map((clip) => (
-                  <ClipView key={clip.id} clip={clip} color={track.color} pxPerSec={pxPerSec} selected={selection.includes(clip.id)} asset={assets.get(clip.assetId)} onMove={beginMove} onTrim={beginTrim} onFade={beginFade} />
+                  <ClipView key={clip.id} clip={clip} color={track.color} pxPerSec={pxPerSec} selected={selection.includes(clip.id)} asset={assets.get(clip.assetId)} onMove={beginMove} onTrim={beginTrim} onFade={beginFade} onEdit={() => onEditMidi(clip.id)} />
                 ))}
               </div>
             ))}
@@ -443,6 +458,7 @@ function ClipView({
   onMove,
   onTrim,
   onFade,
+  onEdit,
 }: {
   clip: Clip;
   color: string;
@@ -452,6 +468,7 @@ function ClipView({
   onMove: (event: ReactPointerEvent, clip: Clip) => void;
   onTrim: (event: ReactPointerEvent, clip: Clip, edge: "start" | "end") => void;
   onFade: (event: ReactPointerEvent, clip: Clip, edge: "in" | "out") => void;
+  onEdit: () => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const width = Math.max(8, clip.duration * pxPerSec);
@@ -471,8 +488,29 @@ function ClipView({
       className={selected ? "pulse-clip on" : "pulse-clip"}
       style={{ left: clip.start * pxPerSec, width, ["--c" as string]: color }}
       onPointerDown={(event) => onMove(event, clip)}
+      onDoubleClick={(event) => {
+        if (!clip.notes) return;
+        event.stopPropagation();
+        onEdit();
+      }}
     >
-      <canvas ref={canvasRef} aria-hidden="true" />
+      {clip.notes ? (
+        <span className="pulse-midi" aria-hidden="true">
+          {clip.notes.slice(0, 80).map((note) => (
+            <i
+              key={note.id}
+              style={{
+                left: `${(note.start / clip.duration) * 100}%`,
+                width: `${Math.max(1.5, (note.duration / clip.duration) * 100)}%`,
+                bottom: `${((Math.min(84, Math.max(36, note.pitch)) - 36) / 48) * 78 + 8}%`,
+                opacity: 0.4 + note.velocity * 0.6,
+              }}
+            />
+          ))}
+        </span>
+      ) : (
+        <canvas ref={canvasRef} aria-hidden="true" />
+      )}
       {fadeIn > 0.4 && <span className="pulse-veil in" style={{ width: `${fadeIn}%` }} />}
       {fadeOut > 0.4 && <span className="pulse-veil out" style={{ width: `${fadeOut}%` }} />}
       {fadeIn > 0.4 && (

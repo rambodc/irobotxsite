@@ -3,9 +3,89 @@
  */
 
 export const MIN_CLIP = 0.05;
+
+/** Crop notes when a clip is trimmed. `shift` is the amount removed from the start. */
+export function cropNotes(notes: MidiNote[], shift: number, duration: number): MidiNote[] {
+  const cropped: MidiNote[] = [];
+  for (const note of notes) {
+    const start = note.start - shift;
+    const end = start + note.duration;
+    if (end <= 0.02 || start >= duration - 0.005) continue;
+    const nextStart = Math.max(0, start);
+    const nextEnd = Math.min(duration, end);
+    if (nextEnd - nextStart < 0.02) continue;
+    cropped.push({ ...note, start: nextStart, duration: nextEnd - nextStart });
+  }
+  return cropped;
+}
+
+export function splitNotes(notes: MidiNote[], at: number): { left: MidiNote[]; right: MidiNote[] } {
+  const left: MidiNote[] = [];
+  const right: MidiNote[] = [];
+  for (const note of notes) {
+    const end = note.start + note.duration;
+    if (end <= at + 0.005) left.push({ ...note });
+    else if (note.start >= at - 0.005) right.push({ ...note, id: newId(), start: Math.max(0, note.start - at) });
+    else {
+      left.push({ ...note, duration: at - note.start });
+      right.push({ ...note, id: newId(), start: 0, duration: end - at });
+    }
+  }
+  return { left, right };
+}
+
+export function cloneNotes(notes: MidiNote[] | undefined): MidiNote[] | undefined {
+  return notes?.map((note) => ({ ...note, id: newId() }));
+}
 export const BEATS_PER_BAR = 4;
 export const MIN_BPM = 40;
 export const MAX_BPM = 300;
+
+export type InstrumentId = "keys" | "bass" | "pad" | "lead" | "drums" | "sampler";
+
+export const INSTRUMENTS: { id: InstrumentId; label: string }[] = [
+  { id: "keys", label: "Keys" },
+  { id: "bass", label: "Bass" },
+  { id: "pad", label: "Pad" },
+  { id: "lead", label: "Lead" },
+  { id: "drums", label: "Drum kit" },
+  { id: "sampler", label: "Pad samples" },
+];
+
+export type MidiTarget = "volume" | "pan" | "cutoff" | "resonance" | "attack" | "release" | "tone" | "drive";
+
+export const MIDI_TARGETS: { id: MidiTarget; label: string }[] = [
+  { id: "volume", label: "Volume" },
+  { id: "pan", label: "Pan" },
+  { id: "cutoff", label: "Cutoff" },
+  { id: "resonance", label: "Resonance" },
+  { id: "attack", label: "Attack" },
+  { id: "release", label: "Release" },
+  { id: "tone", label: "Tone" },
+  { id: "drive", label: "Drive" },
+];
+
+/** MPK Mini knobs ship as CC 70–77. Learn mode can replace any of these. */
+export const DEFAULT_MIDI_MAP: Record<number, MidiTarget> = {
+  70: "volume",
+  71: "pan",
+  72: "cutoff",
+  73: "resonance",
+  74: "attack",
+  75: "release",
+  76: "tone",
+  77: "drive",
+};
+
+export interface MidiNote {
+  id: string;
+  pitch: number;
+  /** Seconds from the start of the clip. */
+  start: number;
+  duration: number;
+  /** 0–1. */
+  velocity: number;
+}
 
 export interface Track {
   id: string;
@@ -17,6 +97,17 @@ export interface Track {
   volume: number;
   /** -1 left, 1 right. */
   pan: number;
+  /** Null keeps the track as an audio track. */
+  instrument: InstrumentId | null;
+  armed: boolean;
+  cutoff: number;
+  resonance: number;
+  attack: number;
+  release: number;
+  tone: number;
+  drive: number;
+  /** Eight pad slots, asset ids, used when the instrument is the sampler. */
+  pads: (string | null)[];
 }
 
 export interface Clip {
@@ -29,6 +120,8 @@ export interface Clip {
   duration: number;
   fadeIn: number;
   fadeOut: number;
+  /** Present on MIDI clips. Audio clips omit it. */
+  notes?: MidiNote[];
 }
 
 export interface LoopRegion {
@@ -43,6 +136,7 @@ export interface Project {
   clips: Clip[];
   loop: LoopRegion;
   loopOn: boolean;
+  midiMap: Record<number, MidiTarget>;
 }
 
 export interface History {
@@ -59,6 +153,7 @@ export type HistoryAction =
 
 const PALETTE = ["#ff2fd2", "#25e8ff", "#8b5cff", "#b6ff3b", "#ffb03b", "#7aa2ff"];
 const NAMES = ["Vocals", "Drums", "Bass", "Synth Lead", "Perc", "Music"];
+const DEFAULT_INSTRUMENTS: (InstrumentId | null)[] = [null, "drums", "bass", "lead"];
 
 export function newId(): string {
   return crypto.randomUUID();
@@ -81,14 +176,23 @@ export function createProject(): Project {
   return {
     name: "Untitled mix",
     bpm: 124,
-    tracks: NAMES.slice(0, 4).map((name, index) => makeTrack(name, index)),
+    tracks: NAMES.slice(0, 4).map((name, index) => makeTrack(name, index, DEFAULT_INSTRUMENTS[index] ?? null)),
     clips: [],
     loop: { start: 0, end: barLength(124) * 8 },
     loopOn: false,
+    midiMap: { ...DEFAULT_MIDI_MAP },
   };
 }
 
-function makeTrack(name: string, index: number): Track {
+export function isMidiClip(clip: Clip): boolean {
+  return Array.isArray(clip.notes);
+}
+
+function emptyPads(): (string | null)[] {
+  return [null, null, null, null, null, null, null, null];
+}
+
+function makeTrack(name: string, index: number, instrument: InstrumentId | null = null): Track {
   return {
     id: newId(),
     name,
@@ -97,6 +201,15 @@ function makeTrack(name: string, index: number): Track {
     solo: false,
     volume: 0.8,
     pan: 0,
+    instrument,
+    armed: false,
+    cutoff: 0.72,
+    resonance: 0.16,
+    attack: instrument === "pad" ? 0.45 : 0.08,
+    release: instrument === "pad" ? 0.62 : 0.28,
+    tone: 0.55,
+    drive: 0.12,
+    pads: emptyPads(),
   };
 }
 
@@ -189,13 +302,78 @@ export function historyReducer(state: History, action: HistoryAction): History {
   };
 }
 
+function unit(value: unknown, fallback: number): number {
+  const number = typeof value === "number" ? value : fallback;
+  if (!Number.isFinite(number)) return fallback;
+  return Math.min(1, Math.max(0, number));
+}
+
+function sanitizeTrack(track: Track, index: number): Track {
+  const base = makeTrack(track.name || `Audio ${index + 1}`, index, null);
+  const instrument = INSTRUMENTS.some((item) => item.id === track.instrument) ? track.instrument : null;
+  const pads = emptyPads().map((slot, pad) => (typeof track.pads?.[pad] === "string" ? track.pads[pad] : slot));
+  return {
+    ...base,
+    ...track,
+    name: track.name || base.name,
+    instrument,
+    armed: Boolean(track.armed),
+    volume: unit(track.volume, 0.8),
+    pan: Math.min(1, Math.max(-1, typeof track.pan === "number" ? track.pan : 0)),
+    cutoff: unit(track.cutoff, 0.72),
+    resonance: unit(track.resonance, 0.16),
+    attack: unit(track.attack, 0.08),
+    release: unit(track.release, 0.28),
+    tone: unit(track.tone, 0.55),
+    drive: unit(track.drive, 0.12),
+    pads,
+  };
+}
+
+function sanitizeNotes(value: unknown): MidiNote[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const notes: MidiNote[] = [];
+  for (const note of value) {
+    if (!note || typeof note !== "object") continue;
+    const pitch = Number(note.pitch);
+    const start = Number(note.start);
+    const duration = Number(note.duration);
+    const velocity = Number(note.velocity);
+    if (!Number.isFinite(pitch) || !Number.isFinite(start) || !(duration > 0)) continue;
+    notes.push({
+      id: typeof note.id === "string" ? note.id : newId(),
+      pitch: Math.min(127, Math.max(0, Math.round(pitch))),
+      start: Math.max(0, start),
+      duration,
+      velocity: unit(velocity, 0.8),
+    });
+  }
+  return notes;
+}
+
+function sanitizeMap(value: unknown): Record<number, MidiTarget> {
+  const map: Record<number, MidiTarget> = { ...DEFAULT_MIDI_MAP };
+  if (!value || typeof value !== "object") return map;
+  for (const [key, target] of Object.entries(value as Record<string, unknown>)) {
+    const cc = Number(key);
+    if (!Number.isInteger(cc) || cc < 0 || cc > 127) continue;
+    if (MIDI_TARGETS.some((item) => item.id === target)) map[cc] = target as MidiTarget;
+  }
+  return map;
+}
+
 export function sanitizeProject(value: Project | null | undefined): Project {
   if (!value || !Array.isArray(value.tracks) || !Array.isArray(value.clips)) return createProject();
-  const tracks = value.tracks.filter((track) => track && typeof track.id === "string");
+  const tracks = value.tracks
+    .filter((track) => track && typeof track.id === "string")
+    .map((track, index) => sanitizeTrack(track, index));
   const trackIds = new Set(tracks.map((track) => track.id));
-  const clips = value.clips.filter(
-    (clip) => clip && typeof clip.id === "string" && clip.duration >= MIN_CLIP && trackIds.has(clip.trackId),
-  );
+  const clips = value.clips
+    .filter((clip) => clip && typeof clip.id === "string" && clip.duration >= MIN_CLIP && trackIds.has(clip.trackId))
+    .map((clip) => {
+      const notes = sanitizeNotes(clip.notes);
+      return notes ? { ...clip, notes, assetId: clip.assetId || "" } : { ...clip, notes: undefined };
+    });
   const fallback = createProject();
   return {
     name: value.name?.trim() || "Untitled mix",
@@ -207,7 +385,17 @@ export function sanitizeProject(value: Project | null | undefined): Project {
         ? value.loop
         : fallback.loop,
     loopOn: Boolean(value.loopOn),
+    midiMap: sanitizeMap(value.midiMap),
   };
+}
+
+export function assignMidi(map: Record<number, MidiTarget>, cc: number, target: MidiTarget): Record<number, MidiTarget> {
+  const next: Record<number, MidiTarget> = {};
+  for (const [key, current] of Object.entries(map)) {
+    if (current !== target && Number(key) !== cc) next[Number(key)] = current;
+  }
+  next[cc] = target;
+  return next;
 }
 
 export function initialHistory(project = createProject()): History {
@@ -229,7 +417,7 @@ function clampFades(clip: Clip): Clip {
 export function setTrack(
   project: Project,
   id: string,
-  patch: Partial<Pick<Track, "name" | "mute" | "solo" | "volume" | "pan">>,
+  patch: Partial<Omit<Track, "id" | "pads">> & { pads?: (string | null)[] },
 ): Project {
   return {
     ...project,
@@ -359,11 +547,15 @@ export function trimClip(
         }
         const duration = end - start;
         if (duration < MIN_CLIP) return clip;
-        return clampFades({ ...clip, start, offset, duration });
+        const next = clampFades({ ...clip, start, offset, duration });
+        if (clip.notes) next.notes = cropNotes(clip.notes, start - clip.start, duration);
+        return next;
       }
-      const max = Math.max(MIN_CLIP, sourceDuration - clip.offset);
+      const max = isMidiClip(clip) ? clip.duration + 64 : Math.max(MIN_CLIP, sourceDuration - clip.offset);
       const duration = Math.min(max, Math.max(MIN_CLIP, time - clip.start));
-      return clampFades({ ...clip, duration });
+      const next = clampFades({ ...clip, duration });
+      if (clip.notes) next.notes = cropNotes(clip.notes, 0, duration);
+      return next;
     }),
   };
 }
@@ -413,7 +605,8 @@ export function splitAt(
     }
     const leftDuration = time - clip.start;
     const rightId = newId();
-    const left = clampFades({ ...clip, duration: leftDuration, fadeOut: 0 });
+    const parts = clip.notes ? splitNotes(clip.notes, leftDuration) : null;
+    const left = clampFades({ ...clip, duration: leftDuration, fadeOut: 0, notes: parts?.left });
     const right = clampFades({
       ...clip,
       id: rightId,
@@ -421,6 +614,7 @@ export function splitAt(
       offset: clip.offset + leftDuration,
       duration: clip.duration - leftDuration,
       fadeIn: 0,
+      notes: parts?.right,
     });
     clips.push(left, right);
     selection.push(left.id, right.id);
@@ -438,7 +632,7 @@ export function duplicateClips(
   const minStart = Math.min(...clips.map((clip) => clip.start));
   const maxEnd = Math.max(...clips.map((clip) => clip.start + clip.duration));
   const shift = Math.max(MIN_CLIP, maxEnd - minStart);
-  const copies = clips.map((clip) => ({ ...clip, id: newId(), start: clip.start + shift }));
+  const copies = clips.map((clip) => ({ ...clip, id: newId(), start: clip.start + shift, notes: cloneNotes(clip.notes) }));
   return {
     project: { ...project, clips: [...project.clips, ...copies] },
     ids: copies.map((clip) => clip.id),
@@ -472,7 +666,13 @@ export function pasteClips(
     const id = newId();
     ids.push(id);
     const track = project.tracks[Math.min(project.tracks.length - 1, Math.max(0, trackIndex))];
-    return { ...clip, id, trackId: track.id, start: Math.max(0, at + (clip.start - minStart)) };
+    return {
+      ...clip,
+      id,
+      trackId: track.id,
+      start: Math.max(0, at + (clip.start - minStart)),
+      notes: cloneNotes(clip.notes),
+    };
   });
   return { project: { ...project, clips: [...project.clips, ...clips] }, ids };
 }

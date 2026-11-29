@@ -126,6 +126,7 @@ for (const route of [
   "portal/contact",
   "portal/admin",
   "portal/trading",
+  "portal/studio",
 ]) {
   if (route.includes("/"))
     mkdirSync(`dist/${route.split("/")[0]}`, { recursive: true });

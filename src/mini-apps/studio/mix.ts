@@ -1,0 +1,185 @@
+import {
+  clipGainAt,
+  isAudible,
+  projectEnd,
+  volumeGain,
+  type Clip,
+  type Project,
+} from "./model";
+
+export interface ScheduledTrack {
+  gain: GainNode;
+  panLeft: GainNode;
+  panRight: GainNode;
+  /** Future insert effects sit between this node and the master. */
+  output: AudioNode;
+}
+
+export function equalPowerPan(value: number): { left: number; right: number } {
+  const angle = ((Math.min(1, Math.max(-1, value)) + 1) * Math.PI) / 4;
+  return { left: Math.cos(angle), right: Math.sin(angle) };
+}
+
+export interface ScheduledMix {
+  sources: AudioBufferSourceNode[];
+  tracks: Map<string, ScheduledTrack>;
+}
+
+const EDGE = 0.004;
+
+function makeSoftClip(ctx: BaseAudioContext): WaveShaperNode {
+  const shaper = ctx.createWaveShaper();
+  const size = 1024;
+  const curve = new Float32Array(size);
+  const drive = 1.35;
+  const norm = Math.tanh(drive);
+  for (let index = 0; index < size; index++) {
+    const x = (index / (size - 1)) * 2 - 1;
+    curve[index] = Math.tanh(x * drive) / norm;
+  }
+  shaper.curve = curve;
+  shaper.oversample = "none";
+  return shaper;
+}
+
+function shapedGain(clip: Clip, same: Clip[], time: number, from: number, to: number): number {
+  let gain = clipGainAt(clip, time, same);
+  const attack = time - from;
+  const release = to - time;
+  if (attack < EDGE) gain *= Math.max(0, attack / EDGE);
+  if (release < EDGE) gain *= Math.max(0, release / EDGE);
+  return Math.min(1, Math.max(0, gain));
+}
+
+function gainPoints(clip: Clip, same: Clip[], from: number, to: number): { t: number; g: number }[] {
+  const marks = [from, to];
+  const add = (time: number) => {
+    if (time > from && time < to) marks.push(time);
+  };
+  add(from + EDGE);
+  add(to - EDGE);
+  add(clip.start + clip.fadeIn);
+  add(clip.start + clip.duration - clip.fadeOut);
+  for (const other of same) {
+    if (other.id === clip.id) continue;
+    const overlapStart = Math.max(clip.start, other.start);
+    const overlapEnd = Math.min(clip.start + clip.duration, other.start + other.duration);
+    if (overlapEnd - overlapStart < 0.0005) continue;
+    for (let step = 0; step <= 12; step++) add(overlapStart + ((overlapEnd - overlapStart) * step) / 12);
+  }
+  for (let time = from + 0.03; time < to; time += 0.03) marks.push(time);
+  marks.sort((a, b) => a - b);
+  const points: { t: number; g: number }[] = [];
+  let previous = -Infinity;
+  for (const time of marks) {
+    if (time - previous < 0.0004) continue;
+    previous = time;
+    points.push({ t: time, g: shapedGain(clip, same, time, from, to) });
+  }
+  return points;
+}
+
+function applyGain(
+  param: AudioParam,
+  points: { t: number; g: number }[],
+  when: number,
+  origin: number,
+  now: number,
+) {
+  if (!points.length) return;
+  const at = (time: number) => Math.max(now, when + (time - origin));
+  const first = Number.isFinite(points[0].g) ? Math.min(1, Math.max(0, points[0].g)) : 0;
+  param.setValueAtTime(first, now);
+  let previous = now;
+  for (const point of points) {
+    const time = at(point.t);
+    if (time <= previous + 0.0005) continue;
+    const gain = Number.isFinite(point.g) ? Math.min(1, Math.max(0, point.g)) : 0;
+    param.linearRampToValueAtTime(gain, time);
+    previous = time;
+  }
+}
+
+/** Schedule every clip. Track `output` is the master send; mute is track gain. */
+export function scheduleMix(
+  ctx: BaseAudioContext,
+  master: AudioNode,
+  project: Project,
+  bufferFor: (assetId: string) => AudioBuffer | undefined,
+  from: number,
+  until: number,
+  when: number,
+): ScheduledMix {
+  const sources: AudioBufferSourceNode[] = [];
+  const tracks = new Map<string, ScheduledTrack>();
+  const now = ctx.currentTime;
+  for (const track of project.tracks) {
+    const gain = ctx.createGain();
+    gain.gain.value = isAudible(track, project.tracks) ? volumeGain(track.volume) : 0;
+    const panLeft = ctx.createGain();
+    const panRight = ctx.createGain();
+    const merger = ctx.createChannelMerger(2);
+    const pan = equalPowerPan(track.pan);
+    panLeft.gain.value = pan.left;
+    panRight.gain.value = pan.right;
+    gain.connect(panLeft);
+    gain.connect(panRight);
+    panLeft.connect(merger, 0, 0);
+    panRight.connect(merger, 0, 1);
+    merger.connect(master);
+    tracks.set(track.id, { gain, panLeft, panRight, output: merger });
+    const same = project.clips.filter((clip) => clip.trackId === track.id);
+    for (const clip of same) {
+      const buffer = bufferFor(clip.assetId);
+      if (!buffer) continue;
+      const clipEnd = clip.start + clip.duration;
+      if (clipEnd <= from + 0.001 || clip.start >= until) continue;
+      const skip = Math.max(0, from - clip.start);
+      let playStart = clip.start + skip;
+      let playEnd = Math.min(clipEnd, until);
+      let offset = clip.offset + skip;
+      let duration = playEnd - playStart;
+      let startAt = when + (playStart - from);
+      if (startAt < now) {
+        const late = now - startAt;
+        offset += late;
+        duration -= late;
+        playStart += late;
+        startAt = now;
+      }
+      const available = buffer.duration - offset;
+      if (duration <= 0.01 || available <= 0.01) continue;
+      duration = Math.min(duration, available);
+      playEnd = playStart + duration;
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      const envelope = ctx.createGain();
+      applyGain(envelope.gain, gainPoints(clip, same, playStart, playEnd), when, from, now);
+      source.connect(envelope);
+      envelope.connect(gain);
+      source.start(startAt, offset, duration);
+      sources.push(source);
+    }
+  }
+  return { sources, tracks };
+}
+
+export async function renderMix(
+  project: Project,
+  bufferFor: (assetId: string) => AudioBuffer | undefined,
+  onProgress?: (amount: number) => void,
+  sampleRate = 48000,
+): Promise<AudioBuffer> {
+  const end = Math.max(0.25, projectEnd(project) + 0.02);
+  const offline = new OfflineAudioContext(2, Math.ceil(end * sampleRate), sampleRate);
+  const master = offline.createGain();
+  master.gain.value = 0.9;
+  master.connect(offline.destination);
+  scheduleMix(offline, master, project, bufferFor, 0, end, 0);
+  onProgress?.(0.08);
+  const rendered = await offline.startRendering();
+  onProgress?.(1);
+  return rendered;
+}
+
+export { makeSoftClip };

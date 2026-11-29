@@ -34,6 +34,9 @@ vi.mock("../src/App", () => ({
 vi.mock("../src/mini-apps/trading/TradingApp", () => ({
   default: () => <div>Private trading app</div>,
 }));
+vi.mock("../src/mini-apps/studio/StudioApp", () => ({
+  default: () => <div>Pulse Studio editor</div>,
+}));
 import Portal from "../src/Portal";
 const owner: Profile = {
   uid: "owner",
@@ -48,11 +51,17 @@ const owner: Profile = {
 afterEach(cleanup);
 describe("mini app registry and portal", () => {
   it("preserves owner-only trading and existing role visibility", () => {
-    expect(visibleMiniApps(owner)).toHaveLength(4);
+    expect(visibleMiniApps(owner)).toHaveLength(5);
     const other = { ...owner, miniApps: [] };
     expect(canOpenApp(other, "trading")).toBe(false);
     expect(canOpenApp(other, "user-access")).toBe(true);
     expect(canOpenApp({ ...other, role: "member" }, "user-access")).toBe(false);
+    expect(canOpenApp({ ...other, role: "member" }, "studio")).toBe(true);
+    expect(visibleMiniApps({ ...owner, role: "member", miniApps: [] }).map((app) => app.id)).toEqual([
+      "account",
+      "contact-team",
+      "studio",
+    ]);
     expect(visibleMiniApps({ ...owner, status: "disabled" })).toHaveLength(0);
   });
   it("renders the authenticated launcher with standalone app destinations", async () => {
@@ -67,6 +76,15 @@ describe("mini app registry and portal", () => {
     ).toBe("/portal/account");
     expect(screen.queryByText("On the horizon.")).toBeNull();
     expect(screen.getByRole("button", { name: "Sign out" })).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: /Pulse Studio/ }).getAttribute("href"),
+    ).toBe("/portal/studio");
+  });
+  it("opens Pulse Studio outside the shared mini-app heading", async () => {
+    mocks.profile.mockResolvedValue({ ...owner, role: "member", miniApps: [] });
+    render(<Portal path="/portal/studio" />);
+    await screen.findByText("Pulse Studio editor");
+    expect(screen.queryByText("Back to mini apps")).toBeNull();
   });
   it("guards a direct trading URL for another administrator", async () => {
     mocks.profile.mockResolvedValue({

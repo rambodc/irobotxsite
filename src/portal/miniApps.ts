@@ -1,4 +1,5 @@
 import {
+  AudioLines,
   ChartCandlestick,
   UserRound,
   UsersRound,
@@ -6,7 +7,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { Profile } from "../api";
-export type MiniAppId = "account" | "contact-team" | "user-access" | "trading";
+export type MiniAppId = "account" | "contact-team" | "user-access" | "trading" | "studio";
 export interface MiniApp {
   id: MiniAppId;
   label: string;
@@ -48,6 +49,14 @@ export const MINI_APPS: MiniApp[] = [
     icon: UsersRound,
     access: "admin",
   },
+  {
+    id: "studio",
+    label: "Pulse Studio",
+    description: "Arrange multitrack audio, shape fades, and export a mix.",
+    path: "/portal/studio",
+    icon: AudioLines,
+    access: "member",
+  },
 ];
 export function canOpenApp(profile: Profile, id: MiniAppId) {
   if (!["active", "invited"].includes(profile.status)) return false;
@@ -55,7 +64,7 @@ export function canOpenApp(profile: Profile, id: MiniAppId) {
   if (!app) return false;
   if (app.access === "owner")
     return (
-      profile.status === "active" && profile.miniApps?.includes(id) === true
+      profile.status === "active" && profile.miniApps?.some((item) => item === id) === true
     );
   if (app.access === "admin")
     return profile.status === "active" && profile.role === "admin";

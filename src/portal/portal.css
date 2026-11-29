@@ -135,6 +135,17 @@
   color: #9cdbcf;
   background: linear-gradient(140deg, #46a3904d, #234f4815);
 }
+.ix-app-studio .ix-app-symbol {
+  color: #ff8ae8;
+  background: linear-gradient(140deg, #ff2fd24d, #25e8ff22);
+  border-color: #ff2fd244;
+  box-shadow:
+    inset 0 1px #ffffff15,
+    0 0 22px #ff2fd222;
+}
+.ix-app-studio .ix-app-tag {
+  color: #f3b6ff;
+}
 .ix-app-user-access .ix-app-symbol {
   color: #f3cd9b;
   background: linear-gradient(140deg, #b086514d, #53402915);

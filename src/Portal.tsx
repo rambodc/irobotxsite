@@ -18,6 +18,7 @@ const ContactTeam = lazy(
   () => import("./mini-apps/contact-team/ContactTeamApp"),
 );
 const Trading = lazy(() => import("./mini-apps/trading/TradingApp"));
+const Studio = lazy(() => import("./mini-apps/studio/StudioApp"));
 function AuthPage({ path }: { path: string }) {
   const action = path === "/accept-invite" || path === "/auth/action";
   const reset = path === "/forgot-password";
@@ -253,6 +254,15 @@ export default function Portal({ path }: { path: string }) {
   const launcher = path === "/portal";
   const app = MINI_APPS.find((item) => item.path === path);
   const permitted = app && canOpenApp(profile, app.id);
+  if (app?.id === "studio" && permitted) {
+    return (
+      <Suspense
+        fallback={<main className="route-loading">Opening Pulse Studio…</main>}
+      >
+        <Studio profile={profile} />
+      </Suspense>
+    );
+  }
   return (
     <div
       className={`ix-portal ${launcher ? "ix-launcher-shell" : "ix-app-shell"}`}
@@ -322,6 +332,9 @@ export default function Portal({ path }: { path: string }) {
                 <ArrowUpRight className="ix-tile-arrow" size={19} />
                 {item.id === "trading" && (
                   <span className="ix-app-tag">MAINNET</span>
+                )}
+                {item.id === "studio" && (
+                  <span className="ix-app-tag">DESKTOP</span>
                 )}
               </Link>
             ))}

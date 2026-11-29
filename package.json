@@ -19,6 +19,7 @@
     "test:trading:integration": "firebase emulators:exec --project demo-irobotx --only auth,firestore,functions \"node --test tests/trading.integration.mjs\""
   },
   "dependencies": {
+    "@breezystack/lamejs": "^1.2.7",
     "@react-three/fiber": "^9.7.0",
     "firebase": "^12.18.0",
     "lucide-react": "^1.33.0",

@@ -18,9 +18,14 @@ import {
   copyClips,
   deleteClips,
   duplicateClips,
+  applyProgram,
+  armForRecord,
   assignMidi,
   beatLength,
+  catchKnob,
   historyReducer,
+  keyTracks,
+  knobReadout,
   initialHistory,
   isMidiClip,
   loopFromPlayhead,
@@ -33,10 +38,11 @@ import {
   sanitizeProject,
   setTrack,
   snapTime,
+  padTrack,
   splitAt,
   type ClipboardClip,
   type History,
-  type InstrumentId,
+  type KnobCatch,
   type MidiNote,
   type MidiTarget,
   type Project,
@@ -44,7 +50,8 @@ import {
 } from "./model";
 import { decodeFile, decodeStored, isAudioFile, type Asset } from "./assets";
 import { MixEngine } from "./engine";
-import { MidiHub, type MidiMessage, type MidiStatus } from "./midi";
+import { MidiHub, PAD_CHANNEL, padCcSlot, type MidiMessage, type MidiStatus } from "./midi";
+import { padSlot } from "./instruments";
 import { realizePerformance, type OpenNote } from "./notes";
 import { InstrumentRack } from "./rack";
 import { clearStored, loadStored, saveStored } from "./store";
@@ -54,6 +61,9 @@ import InstrumentStrip from "./InstrumentStrip";
 import PianoRoll from "./PianoRoll";
 import ExportDialog, { ShortcutsDialog } from "./ExportDialog";
 import "./studio.css";
+
+type Held = OpenNote & { trackId: string };
+type Taken = MidiNote & { trackId: string };
 
 type Dialog = "export" | "keys" | null;
 
@@ -124,6 +134,7 @@ export default function StudioApp({ profile }: { profile: Profile }) {
   const [counting, setCounting] = useState<number | null>(null);
   const [metronome, setMetronome] = useState(true);
   const [rollId, setRollId] = useState<string | null>(null);
+  const [knobText, setKnobText] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
   const engineRef = useRef<MixEngine | null>(null);
   const playingRef = useRef(false);
@@ -133,7 +144,9 @@ export default function StudioApp({ profile }: { profile: Profile }) {
   const actions = useRef<StudioActions | null>(null);
   const hubRef = useRef<MidiHub | null>(null);
   const rackRef = useRef<InstrumentRack | null>(null);
-  const recRef = useRef<{ on: boolean; finished: MidiNote[]; open: OpenNote[] }>({ on: false, finished: [], open: [] });
+  const recRef = useRef<{ on: boolean; finished: Taken[]; open: Held[] }>({ on: false, finished: [], open: [] });
+  const pickupRef = useRef(new Map<string, KnobCatch>());
+  const knobTimer = useRef(0);
   const clicksRef = useRef(new Set<number>());
   const lastTweak = useRef(0);
   const soundWarned = useRef(false);
@@ -227,13 +240,18 @@ export default function StudioApp({ profile }: { profile: Profile }) {
     setSaved(false);
   }
 
-  function soundTargets(project: Project): Track[] {
-    const armed = project.tracks.filter((track) => track.instrument && track.armed);
-    if (armed.length) return armed;
-    const active = project.tracks.find((track) => track.id === activeId && track.instrument);
-    if (active) return [active];
-    const first = project.tracks.find((track) => track.instrument);
-    return first ? [first] : [];
+  function showKnob(text: string) {
+    setKnobText(text);
+    window.clearTimeout(knobTimer.current);
+    knobTimer.current = window.setTimeout(() => setKnobText(""), 1400);
+  }
+
+  function destinations(project: Project, note: number, channel: number): Track[] {
+    if (channel === PAD_CHANNEL && padSlot(note) != null) {
+      const kit = padTrack(project);
+      return kit ? [kit] : [];
+    }
+    return keyTracks(project, activeId);
   }
 
   function finishRecording() {
@@ -243,30 +261,37 @@ export default function StudioApp({ profile }: { profile: Profile }) {
     recRef.current.on = false;
     if (engineRef.current) engineRef.current.keepRunning = () => false;
     setRecording(false);
-    const taken = realizePerformance(recRef.current.finished, recRef.current.open, playhead());
+    const end = playhead();
+    const groups = new Map<string, { finished: MidiNote[]; open: OpenNote[] }>();
+    const group = (trackId: string) => {
+      const existing = groups.get(trackId);
+      if (existing) return existing;
+      const created = { finished: [] as MidiNote[], open: [] as OpenNote[] };
+      groups.set(trackId, created);
+      return created;
+    };
+    for (const note of recRef.current.finished) group(note.trackId).finished.push(note);
+    for (const note of recRef.current.open) group(note.trackId).open.push(note);
     recRef.current = { on: false, finished: [], open: [] };
     clicksRef.current.clear();
-    if (!taken) return;
     const project = live.current.view;
-    const targets = project.tracks.filter((track) => track.instrument && track.armed);
-    const fallback = project.tracks.find((track) => track.id === activeId && track.instrument) ?? project.tracks.find((track) => track.instrument);
-    const tracks = targets.length ? targets : fallback ? [fallback] : [];
-    if (!tracks.length) {
-      setToast("Arm an instrument track to keep the recording.");
-      return;
-    }
-    const clips = tracks.map((track) => ({
-      id: newId(),
-      trackId: track.id,
-      assetId: "",
-      name: "MIDI",
-      start: Math.max(0, taken.start),
-      offset: 0,
-      duration: taken.duration,
-      fadeIn: 0,
-      fadeOut: 0,
-      notes: taken.notes.map((note) => ({ ...note, id: newId() })),
-    }));
+    const clips = [...groups.entries()].flatMap(([trackId, item]) => {
+      const taken = realizePerformance(item.finished, item.open, end);
+      if (!taken || !project.tracks.some((track) => track.id === trackId && track.instrument)) return [];
+      return [{
+        id: newId(),
+        trackId,
+        assetId: "",
+        name: "MIDI",
+        start: Math.max(0, taken.start),
+        offset: 0,
+        duration: taken.duration,
+        fadeIn: 0,
+        fadeOut: 0,
+        notes: taken.notes.map((note) => ({ ...note, id: newId() })),
+      }];
+    });
+    if (!clips.length) return;
     commit({ ...project, clips: [...project.clips, ...clips] }, clips.map((clip) => clip.id));
   }
 
@@ -279,6 +304,17 @@ export default function StudioApp({ profile }: { profile: Profile }) {
         setPlaying(false);
       }
       return;
+    }
+    const armed = armForRecord(live.current.view, activeId);
+    if (!armed) {
+      setToast("Add a track before recording.");
+      return;
+    }
+    if (armed.project !== live.current.view) {
+      commit(armed.project);
+      setActiveId(armed.trackId);
+      const name = armed.project.tracks.find((track) => track.id === armed.trackId)?.name ?? "the instrument";
+      setToast(`Recording ${name}.`);
     }
     const eng = engine();
     await eng.ctx.resume();
@@ -304,6 +340,38 @@ export default function StudioApp({ profile }: { profile: Profile }) {
     }, beat * 4 * 1000);
   }
 
+  function strike(note: number, velocity: number, channel: number, down: boolean) {
+    const project = live.current.view;
+    const targets = destinations(project, note, channel);
+    const eng = engine();
+    if (down) {
+      for (const track of targets) rack().noteOn(track, note, velocity);
+      if (!recRef.current.on) return;
+      for (const track of targets) {
+        recRef.current.open = recRef.current.open.filter((item) => item.trackId !== track.id || item.pitch !== note);
+        recRef.current.open.push({ trackId: track.id, pitch: note, velocity, start: eng.getPlayhead() });
+      }
+      return;
+    }
+    for (const track of targets) rack().noteOff(track, note);
+    if (!recRef.current.on) return;
+    const end = eng.getPlayhead();
+    recRef.current.open = recRef.current.open.filter((item) => {
+      if (item.pitch !== note || !targets.some((track) => track.id === item.trackId)) return true;
+      if (end - item.start >= 0.02) {
+        recRef.current.finished.push({
+          id: newId(),
+          trackId: item.trackId,
+          pitch: item.pitch,
+          velocity: item.velocity,
+          start: item.start,
+          duration: end - item.start,
+        });
+      }
+      return false;
+    });
+  }
+
   function applyMidi(message: MidiMessage) {
     const project = live.current.view;
     const eng = engine();
@@ -314,53 +382,59 @@ export default function StudioApp({ profile }: { profile: Profile }) {
         setToast("Click the studio once so the browser can play sound.");
       }
     }
+    if (message.type === "bend") {
+      rack().setBend(message.value);
+      return;
+    }
+    if (message.type === "pressure") {
+      rack().setPressure(message.value);
+      return;
+    }
+    if (message.type === "program") {
+      const next = applyProgram(project, activeId, message.program);
+      if (!next.changed) return;
+      commit(next.project);
+      const track = next.project.tracks.find((item) => item.id === activeId);
+      if (track?.instrument) showKnob(`${track.name} sound ${track.instrument}`);
+      return;
+    }
     if (message.type === "cc") {
       if (message.cc === 64) {
         rack().sustain(message.value >= 0.5);
         return;
       }
+      const slot = message.channel === PAD_CHANNEL ? padCcSlot(message.cc) : null;
+      if (slot != null) {
+        strike(36 + slot, Math.max(0.05, message.value), PAD_CHANNEL, message.value > 0);
+        return;
+      }
+      if (message.cc === 1 && !learning && project.midiMap[1] == null) {
+        rack().setMod(message.value);
+        return;
+      }
       if (learning) {
+        if (message.channel === PAD_CHANNEL) return;
         commit({ ...project, midiMap: assignMidi(project.midiMap, message.cc, learning) });
         setLearning(null);
-        setToast(`Knob CC ${message.cc} controls ${learning}.`);
+        pickupRef.current.clear();
+        setToast(`Knob CC ${message.cc} controls ${learning}. Move it onto the current value.`);
         return;
       }
       const target = project.midiMap[message.cc];
-      const track = project.tracks.find((item) => item.id === activeId) ?? soundTargets(project)[0];
+      const track = (project.tracks.find((item) => item.id === activeId) ?? keyTracks(project, activeId)[0]) || null;
       if (!target || !track) return;
-      const patch =
-        target === "pan"
-          ? { pan: message.value * 2 - 1 }
-          : { [target]: message.value };
+      const current = target === "pan" ? (track.pan + 1) / 2 : track[target];
+      const key = `${message.cc}:${track.id}:${target}`;
+      const caught = catchKnob(pickupRef.current.get(key), current, message.value);
+      pickupRef.current.set(key, caught.state);
+      if (!caught.apply) return;
+      const patch = target === "pan" ? { pan: message.value * 2 - 1 } : { [target]: message.value };
       editLive(setTrack(project, track.id, patch));
+      showKnob(knobReadout(track.name, target, target === "pan" ? message.value * 2 - 1 : message.value));
       return;
     }
-    const targets = soundTargets(project);
-    if (message.type === "noteon") {
-      for (const track of targets) rack().noteOn(track, message.note, message.velocity);
-      if (recRef.current.on) {
-        recRef.current.open = recRef.current.open.filter((note) => note.pitch !== message.note);
-        recRef.current.open.push({ pitch: message.note, velocity: message.velocity, start: eng.getPlayhead() });
-      }
-      return;
-    }
-    for (const track of targets) rack().noteOff(track, message.note);
-    if (recRef.current.on) {
-      const open = recRef.current.open.find((note) => note.pitch === message.note);
-      recRef.current.open = recRef.current.open.filter((note) => note.pitch !== message.note);
-      if (open) {
-        const end = eng.getPlayhead();
-        if (end - open.start >= 0.02) {
-          recRef.current.finished.push({
-            id: newId(),
-            pitch: open.pitch,
-            velocity: open.velocity,
-            start: open.start,
-            duration: end - open.start,
-          });
-        }
-      }
-    }
+    if (message.type === "noteon") strike(message.note, message.velocity, message.channel, true);
+    if (message.type === "noteoff") strike(message.note, 0, message.channel, false);
   }
 
   function scheduleClicks() {
@@ -883,7 +957,11 @@ export default function StudioApp({ profile }: { profile: Profile }) {
               <span className="pulse-tag">{selectedCount ? `${selectedCount} selected` : "No selection"}</span>
               <span className={snap ? "pulse-tag on" : "pulse-tag"}>{snap ? "Snap · Beat" : "Snap off"}</span>
               <div className="pulse-tools">
-                <button type="button" className="pulse-tool" aria-label="Add track" onClick={() => commit(addTrack(view))}><Plus size={13} /> Track</button>
+                <button type="button" className="pulse-tool" aria-label="Add track" onClick={() => {
+                  const next = addTrack(view, undefined, midiStatus === "connected" ? "keys" : null);
+                  commit(next);
+                  setActiveId(next.tracks[next.tracks.length - 1]?.id ?? null);
+                }}><Plus size={13} /> Track</button>
                 <button type="button" className="pulse-tool" onClick={split}><Scissors size={13} /> Split</button>
                 <button type="button" className="pulse-tool" disabled={!selectedCount} onClick={duplicate}><Copy size={13} /> Duplicate</button>
                 <button type="button" className="pulse-tool" disabled={!selectedCount} onClick={removeSelected}><Trash2 size={13} /> Delete</button>
@@ -894,10 +972,6 @@ export default function StudioApp({ profile }: { profile: Profile }) {
             <InstrumentStrip
               track={view.tracks.find((track) => track.id === activeId) ?? view.tracks.find((track) => track.instrument) ?? view.tracks[0] ?? null}
               learning={learning}
-              onInstrument={(id: InstrumentId | null) => {
-                const track = view.tracks.find((item) => item.id === activeId) ?? view.tracks.find((item) => item.instrument) ?? view.tracks[0];
-                if (track) commit(setTrack(view, track.id, { instrument: id }));
-              }}
               onLearn={(target) => setLearning((current) => (current === target ? null : target))}
               onPadFile={(index, file) => void loadPad(index, file)}
               onClearPad={(index) => {
@@ -925,6 +999,7 @@ export default function StudioApp({ profile }: { profile: Profile }) {
               activeTrackId={activeId}
               onActive={setActiveId}
               onEditMidi={setRollId}
+              onNotice={setToast}
             />
           </section>
           <Transport
@@ -968,6 +1043,7 @@ export default function StudioApp({ profile }: { profile: Profile }) {
         }}
       />
       {toast && <div className="pulse-toast" role="status">{toast}</div>}
+      {knobText && <div className="pulse-knob-readout" role="status">{knobText}</div>}
       {dragging && (
         <div className="pulse-overlay">
           <div>{dropTrack ? "Drop to place on this track" : "Drop to add a new track"}</div>

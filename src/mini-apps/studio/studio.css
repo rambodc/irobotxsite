@@ -356,7 +356,7 @@
 .pulse-tick.sub { height: 10px; top: auto; border-left-color: rgba(255, 255, 255, 0.08); }
 .pulse-headers { background: rgba(10, 8, 20, 0.94); }
 .pulse-head {
-  height: 112px;
+  height: 136px;
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
@@ -380,6 +380,30 @@
   font-weight: 600;
   font-size: 12px;
   user-select: text;
+}
+.pulse-sound {
+  width: 100%;
+  height: 22px;
+  border-radius: 7px;
+  border: 1px solid rgba(37, 232, 255, 0.35);
+  background: #120f1c;
+  color: white;
+  font-size: 11px;
+}
+.pulse-knob-readout {
+  position: fixed;
+  left: 50%;
+  bottom: 92px;
+  transform: translateX(-50%);
+  z-index: 20;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(37, 232, 255, 0.55);
+  background: rgba(10, 8, 20, 0.92);
+  color: white;
+  font-family: "Chakra Petch", monospace;
+  font-size: 14px;
+  box-shadow: 0 0 18px rgba(37, 232, 255, 0.35);
 }
 .pulse-ms { display: flex; gap: 4px; }
 .pulse-ms button {
@@ -410,7 +434,7 @@
 .pulse-lanes { position: relative; min-height: 100%; }
 .pulse-lane {
   position: relative;
-  height: 112px;
+  height: 136px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.05);
   background-image:
     repeating-linear-gradient(

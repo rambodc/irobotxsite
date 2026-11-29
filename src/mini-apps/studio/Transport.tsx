@@ -80,7 +80,7 @@ export default function Transport({
       <button type="button" className="pulse-stop" aria-label="Stop" onClick={onStop}>
         <Square size={12} fill="currentColor" />
       </button>
-      <button type="button" className={recording ? "pulse-rec on" : "pulse-rec"} aria-pressed={recording} aria-label={recording ? "Stop recording" : "Record"} onClick={onRecord}>
+      <button type="button" className={recording ? "pulse-rec on" : "pulse-rec"} aria-pressed={recording} aria-label={recording ? "Stop recording" : "Record"} title="Records the armed instrument. If none is armed, the selected instrument is armed." onClick={onRecord}>
         <span />
       </button>
       <button type="button" className="pulse-play" aria-label={playing ? "Pause" : "Play"} onClick={onPlay}>

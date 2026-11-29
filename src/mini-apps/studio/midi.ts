@@ -5,7 +5,19 @@ export type MidiStatus = "unsupported" | "denied" | "idle" | "connected";
 export type MidiMessage =
   | { type: "noteon"; note: number; velocity: number; channel: number }
   | { type: "noteoff"; note: number; channel: number }
-  | { type: "cc"; cc: number; value: number; channel: number };
+  | { type: "cc"; cc: number; value: number; channel: number }
+  | { type: "bend"; value: number; channel: number }
+  | { type: "pressure"; value: number; channel: number }
+  | { type: "program"; program: number; channel: number };
+
+/** Pads ship on MIDI channel 10. */
+export const PAD_CHANNEL = 9;
+
+/** Factory CC-mode pads: bank A is 16–23, bank B is 24–31. */
+export function padCcSlot(cc: number): number | null {
+  if (cc < 16 || cc > 31) return null;
+  return (cc - 16) % 8;
+}
 
 interface MidiPortLike {
   id: string;
@@ -28,6 +40,12 @@ export function parseMidi(data: Uint8Array): MidiMessage | null {
   if (status === 0x90 && (data[2] ?? 0) > 0) return { type: "noteon", note, velocity: Math.max(0.05, velocity), channel };
   if (status === 0x80 || (status === 0x90 && (data[2] ?? 0) === 0)) return { type: "noteoff", note, channel };
   if (status === 0xb0 && data.length >= 3) return { type: "cc", cc: note, value: data[2] / 127, channel };
+  if (status === 0xe0 && data.length >= 3) {
+    const raw = (data[1] & 0x7f) + ((data[2] & 0x7f) << 7);
+    return { type: "bend", value: (raw - 8192) / 8192, channel };
+  }
+  if (status === 0xd0) return { type: "pressure", value: Math.min(1, Math.max(0, note / 127)), channel };
+  if (status === 0xc0) return { type: "program", program: note, channel };
   return null;
 }
 

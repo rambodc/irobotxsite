@@ -137,6 +137,8 @@ export interface Project {
   loop: LoopRegion;
   loopOn: boolean;
   midiMap: Record<number, MidiTarget>;
+  /** Set once named tracks have been given their built-in sounds. */
+  instrumentsReady: boolean;
 }
 
 export interface History {
@@ -181,7 +183,27 @@ export function createProject(): Project {
     loop: { start: 0, end: barLength(124) * 8 },
     loopOn: false,
     midiMap: { ...DEFAULT_MIDI_MAP },
+    instrumentsReady: true,
   };
+}
+
+/** Built-in sound for the tracks a new studio creates, matched by name. */
+export function inferInstrument(name: string): InstrumentId | null {
+  const normalized = name.trim().toLowerCase();
+  if (normalized === "drums" || normalized === "drum kit" || normalized === "kit") return "drums";
+  if (normalized === "bass" || normalized === "bassline") return "bass";
+  if (normalized === "synth lead" || normalized === "lead" || normalized === "synth") return "lead";
+  if (normalized === "keys" || normalized === "piano") return "keys";
+  if (normalized === "pad" || normalized === "pads") return "pad";
+  return null;
+}
+
+export const PROGRAM_PRESETS: InstrumentId[] = ["keys", "bass", "pad", "lead", "drums", "sampler", "keys", "bass"];
+
+/** MPK Mini pads in Prog Change mode send 0–7 (bank A) and 8–15 (bank B). */
+export function presetFromProgram(program: number): InstrumentId {
+  const index = ((Math.trunc(program) % 8) + 8) % 8;
+  return PROGRAM_PRESETS[index];
 }
 
 export function isMidiClip(clip: Clip): boolean {
@@ -308,9 +330,10 @@ function unit(value: unknown, fallback: number): number {
   return Math.min(1, Math.max(0, number));
 }
 
-function sanitizeTrack(track: Track, index: number): Track {
+function sanitizeTrack(track: Track, index: number, migrate: boolean): Track {
   const base = makeTrack(track.name || `Audio ${index + 1}`, index, null);
-  const instrument = INSTRUMENTS.some((item) => item.id === track.instrument) ? track.instrument : null;
+  let instrument = INSTRUMENTS.some((item) => item.id === track.instrument) ? track.instrument : null;
+  if (migrate) instrument = inferInstrument(track.name || "") ?? instrument;
   const pads = emptyPads().map((slot, pad) => (typeof track.pads?.[pad] === "string" ? track.pads[pad] : slot));
   return {
     ...base,
@@ -364,9 +387,10 @@ function sanitizeMap(value: unknown): Record<number, MidiTarget> {
 
 export function sanitizeProject(value: Project | null | undefined): Project {
   if (!value || !Array.isArray(value.tracks) || !Array.isArray(value.clips)) return createProject();
+  const migrate = value.instrumentsReady !== true;
   const tracks = value.tracks
     .filter((track) => track && typeof track.id === "string")
-    .map((track, index) => sanitizeTrack(track, index));
+    .map((track, index) => sanitizeTrack(track, index, migrate));
   const trackIds = new Set(tracks.map((track) => track.id));
   const clips = value.clips
     .filter((clip) => clip && typeof clip.id === "string" && clip.duration >= MIN_CLIP && trackIds.has(clip.trackId))
@@ -386,7 +410,82 @@ export function sanitizeProject(value: Project | null | undefined): Project {
         : fallback.loop,
     loopOn: Boolean(value.loopOn),
     midiMap: sanitizeMap(value.midiMap),
+    instrumentsReady: true,
   };
+}
+
+/** Arm an instrument before recording so the take is not thrown away. */
+export function armForRecord(project: Project, activeId: string | null): { project: Project; trackId: string } | null {
+  const already = project.tracks.find((track) => track.instrument && track.armed);
+  if (already) return { project, trackId: already.id };
+  const selected = project.tracks.find((track) => track.id === activeId);
+  const existing = (selected?.instrument ? selected : undefined) ?? project.tracks.find((track) => track.instrument);
+  if (existing) return { project: setTrack(project, existing.id, { armed: true }), trackId: existing.id };
+  const fallback = selected ?? project.tracks[0];
+  if (!fallback) return null;
+  const instrument = inferInstrument(fallback.name) ?? "keys";
+  return { project: setTrack(project, fallback.id, { instrument, armed: true }), trackId: fallback.id };
+}
+
+/** Channel 10 pads play the drum kit even while a synth track is selected. */
+export function padTrack(project: Project): Track | null {
+  const kits = project.tracks.filter((track) => track.instrument === "drums" || track.instrument === "sampler");
+  return kits.find((track) => track.armed) ?? kits.find((track) => /drum/i.test(track.name)) ?? kits[0] ?? null;
+}
+
+/** Keys follow the armed melodic track, then the selected instrument. */
+export function keyTracks(project: Project, activeId: string | null): Track[] {
+  const armed = project.tracks.filter((track) => track.instrument && track.armed);
+  if (armed.length) {
+    const melodic = armed.filter((track) => track.instrument !== "drums");
+    return melodic.length ? melodic : armed;
+  }
+  const active = project.tracks.find((track) => track.id === activeId && track.instrument);
+  if (active) return [active];
+  const first = project.tracks.find((track) => track.instrument && track.instrument !== "drums") ?? project.tracks.find((track) => track.instrument);
+  return first ? [first] : [];
+}
+
+export interface KnobCatch {
+  caught: boolean;
+  last: number | null;
+}
+
+/** Ignore a knob until it travels across the control's current value. A big jump re-locks it. */
+export function catchKnob(state: KnobCatch | undefined, current: number, incoming: number): { apply: boolean; state: KnobCatch } {
+  let caught = state?.caught ?? false;
+  const last = state?.last ?? null;
+  if (caught && last != null && Math.abs(incoming - last) > 0.45) caught = false;
+  if (!caught) {
+    const near = Math.abs(incoming - current) <= 0.03;
+    const crossed = last != null && (last - current) * (incoming - current) <= 0;
+    if (!near && !crossed) return { apply: false, state: { caught: false, last: incoming } };
+  }
+  return { apply: true, state: { caught: true, last: incoming } };
+}
+
+export function knobReadout(name: string, target: MidiTarget, value: number): string {
+  if (target === "volume") return `${name} volume ${volumeDb(value)}`;
+  if (target === "pan") {
+    const pan = Math.min(1, Math.max(-1, value));
+    if (Math.abs(pan) < 0.05) return `${name} pan center`;
+    return `${name} pan ${pan < 0 ? "left" : "right"} ${Math.round(Math.abs(pan) * 100)}`;
+  }
+  const label = MIDI_TARGETS.find((item) => item.id === target)?.label ?? target;
+  return `${name} ${label.toLowerCase()} ${Math.round(Math.min(1, Math.max(0, value)) * 100)}`;
+}
+
+/** Prog Change retunes the selected synth. A Drums track stays on the kit. */
+export function applyProgram(
+  project: Project,
+  activeId: string | null,
+  program: number,
+): { project: Project; changed: boolean } {
+  const track = project.tracks.find((item) => item.id === activeId);
+  if (!track || !track.instrument || track.instrument === "drums") return { project, changed: false };
+  const instrument = presetFromProgram(program);
+  if (instrument === "drums" || instrument === track.instrument) return { project, changed: false };
+  return { project: setTrack(project, track.id, { instrument }), changed: true };
 }
 
 export function assignMidi(map: Record<number, MidiTarget>, cc: number, target: MidiTarget): Record<number, MidiTarget> {
@@ -425,11 +524,12 @@ export function setTrack(
   };
 }
 
-export function addTrack(project: Project, name?: string): Project {
+export function addTrack(project: Project, name?: string, instrument: InstrumentId | null = null): Project {
   const index = project.tracks.length;
+  const label = name || (instrument ? `Keys ${index + 1}` : `Audio ${index + 1}`);
   return {
     ...project,
-    tracks: [...project.tracks, makeTrack(name || `Audio ${index + 1}`, index)],
+    tracks: [...project.tracks, makeTrack(label, index, instrument ?? inferInstrument(label))],
   };
 }
 

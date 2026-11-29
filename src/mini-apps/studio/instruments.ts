@@ -67,6 +67,16 @@ function noise(ctx: BaseAudioContext): AudioBuffer {
 export interface Voice {
   release: (when: number) => void;
   stop: () => void;
+  /** Semitones, used by the MPK joystick's pitch-bend axis. */
+  bend: (semitones: number) => void;
+  /** 0–1 depth, used by the joystick's mod-wheel axis. */
+  vibrato: (amount: number) => void;
+}
+
+/** Bank A is 36–43 and bank B is 44–51. Both land on the same eight pad slots. */
+export function padSlot(pitch: number): number | null {
+  if (pitch < 36 || pitch > 51) return null;
+  return (pitch - 36) % 8;
 }
 
 function gainOf(velocity: number): number {
@@ -123,24 +133,47 @@ export function startVoice(
     output.gain.exponentialRampToValueAtTime(Math.max(0.0001, level * 0.65), Math.max(begun + attack, off - 0.01));
     output.gain.exponentialRampToValueAtTime(0.0001, off + release);
   }
+  const pitched: Pitched[] = [];
   if (instrument === "drums") {
     voiceDrum(ctx, output, drumPiece(pitch), begun, sources, oscillators);
   } else if (instrument === "sampler" && sample) {
     const source = ctx.createBufferSource();
     source.buffer = sample;
-    const root = pitch >= 36 && pitch <= 43 ? 1 : Math.pow(2, (pitch - 60) / 12);
+    const root = padSlot(pitch) != null ? 1 : Math.pow(2, (pitch - 60) / 12);
     source.playbackRate.setValueAtTime(root, begun);
     source.connect(output);
     source.start(begun);
     sources.push(source);
+    pitched.push({ kind: "rate", node: source.playbackRate, base: root });
   } else {
-    voiceTonal(ctx, output, instrument === "sampler" ? "keys" : instrument, pitch, begun, params, oscillators);
+    pitched.push(...voiceTonal(ctx, output, instrument === "sampler" ? "keys" : instrument, pitch, begun, params, oscillators));
   }
   if (heldFor != null) stopAt(begun + Math.max(attack, heldFor) + release + 0.05);
+  const applyBend = (semitones: number) => {
+    const ratio = Math.pow(2, Math.max(-2, Math.min(2, semitones)) / 12);
+    const at = ctx.currentTime;
+    for (const item of pitched) {
+      const next = Math.max(item.kind === "rate" ? 0.05 : 20, item.base * ratio);
+      item.node.setTargetAtTime(next, at, 0.012);
+    }
+  };
   return {
     release: releaseAt,
     stop: () => stopAt(ctx.currentTime),
+    bend: applyBend,
+    vibrato: (amount) => {
+      const depth = Math.max(0, Math.min(1, amount)) * 14;
+      const at = ctx.currentTime;
+      for (const item of pitched) item.vibrato?.setTargetAtTime(depth, at, 0.03);
+    },
   };
+}
+
+interface Pitched {
+  kind: "freq" | "rate";
+  node: AudioParam;
+  base: number;
+  vibrato?: AudioParam;
 }
 
 function voiceTonal(
@@ -151,19 +184,29 @@ function voiceTonal(
   when: number,
   params: SynthParams,
   oscillators: OscillatorNode[],
-) {
+): Pitched[] {
   const frequency = 440 * Math.pow(2, (pitch - 69) / 12);
   const tone = params.tone;
+  const pitched: Pitched[] = [];
   const make = (type: OscillatorType, freq: number, gain: number) => {
     const osc = ctx.createOscillator();
     const amp = ctx.createGain();
+    const lfo = ctx.createOscillator();
+    const depth = ctx.createGain();
+    const base = Math.max(20, freq);
     osc.type = type;
-    osc.frequency.setValueAtTime(Math.max(20, freq), when);
+    osc.frequency.setValueAtTime(base, when);
+    depth.gain.value = 0;
+    lfo.frequency.value = 5.5;
+    lfo.connect(depth);
+    depth.connect(osc.frequency);
     amp.gain.value = gain;
     osc.connect(amp);
     amp.connect(output);
     osc.start(when);
-    oscillators.push(osc);
+    lfo.start(when);
+    oscillators.push(osc, lfo);
+    pitched.push({ kind: "freq", node: osc.frequency, base, vibrato: depth.gain });
   };
   if (instrument === "keys") {
     make("sine", frequency, 0.85);
@@ -180,6 +223,7 @@ function voiceTonal(
     make("square", frequency, 0.32 + tone * 0.2);
     make("sawtooth", frequency * 1.005, 0.28);
   }
+  return pitched;
 }
 
 function voiceDrum(

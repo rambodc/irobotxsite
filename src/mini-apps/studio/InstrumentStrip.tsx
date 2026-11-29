@@ -1,18 +1,16 @@
-import { INSTRUMENTS, MIDI_TARGETS, type InstrumentId, type MidiTarget, type Track } from "./model";
+import { MIDI_TARGETS, type MidiTarget, type Track } from "./model";
 
 const PAD_NAMES = ["Kick", "Snare", "Hat", "Open", "Tom", "Clap", "Ride", "Tom"];
 
 export default function InstrumentStrip({
   track,
   learning,
-  onInstrument,
   onLearn,
   onPadFile,
   onClearPad,
 }: {
   track: Track | null;
   learning: MidiTarget | null;
-  onInstrument: (id: InstrumentId | null) => void;
   onLearn: (target: MidiTarget) => void;
   onPadFile: (index: number, file: File) => void;
   onClearPad: (index: number) => void;
@@ -20,19 +18,6 @@ export default function InstrumentStrip({
   if (!track) return null;
   return (
     <section className="pulse-inst" aria-label="Instrument">
-      <label>
-        Sound
-        <select
-          aria-label={`Sound for ${track.name}`}
-          value={track.instrument ?? "audio"}
-          onChange={(event) => onInstrument(event.target.value === "audio" ? null : (event.target.value as InstrumentId))}
-        >
-          <option value="audio">Audio track</option>
-          {INSTRUMENTS.map((item) => (
-            <option key={item.id} value={item.id}>{item.label}</option>
-          ))}
-        </select>
-      </label>
       <div className="pulse-learn-row">
         {MIDI_TARGETS.map((target) => (
           <button

@@ -1,4 +1,4 @@
-import type { InstrumentId, MidiNote, Track } from "./model";
+import { soundingDuration, type InstrumentId, type MidiControl, type MidiNote, type Track } from "./model";
 
 export interface SynthParams {
   cutoff: number;
@@ -46,6 +46,18 @@ export function drumPiece(pitch: number): DrumPiece {
   return DRUMS[pitch] ?? (["kick", "snare", "hat", "tom", "clap", "openhat", "cymbal", "tom"] as DrumPiece[])[((pitch % 8) + 8) % 8];
 }
 
+export function driveCurve(amount: number): Float32Array<ArrayBuffer> {
+  const size = 256;
+  const curve = new Float32Array(new ArrayBuffer(size * 4));
+  const drive = 1 + Math.min(1, Math.max(0, amount)) * 8;
+  const norm = Math.tanh(drive);
+  for (let index = 0; index < size; index++) {
+    const x = (index / (size - 1)) * 2 - 1;
+    curve[index] = Math.tanh(x * drive) / norm;
+  }
+  return curve;
+}
+
 export function cutoffHz(amount: number): number {
   const t = Math.min(1, Math.max(0, amount));
   return 180 * Math.pow(14000 / 180, t);
@@ -68,9 +80,9 @@ export interface Voice {
   release: (when: number) => void;
   stop: () => void;
   /** Semitones, used by the MPK joystick's pitch-bend axis. */
-  bend: (semitones: number) => void;
+  bend: (semitones: number, when?: number) => void;
   /** 0–1 depth, used by the joystick's mod-wheel axis. */
-  vibrato: (amount: number) => void;
+  vibrato: (amount: number, when?: number) => void;
 }
 
 /** Bank A is 36–43 and bank B is 44–51. Both land on the same eight pad slots. */
@@ -124,16 +136,16 @@ export function startVoice(
     }
   };
   const releaseAt = (time: number) => {
-    const at = Math.max(time, ctx.currentTime, begun + attack);
+    const at = Math.max(time, begun + attack);
     output.gain.cancelScheduledValues(at);
-    output.gain.setValueAtTime(Math.max(0.0001, level * 0.8), at);
+    output.gain.setValueAtTime(Math.max(0.0001, level), at);
     output.gain.exponentialRampToValueAtTime(0.0001, at + release);
-    stopAt(at + release + 0.02);
+    stopAt(at + release + 0.05);
   };
   if (heldFor != null) {
-    const off = begun + Math.max(attack + 0.02, heldFor);
-    output.gain.exponentialRampToValueAtTime(Math.max(0.0001, level * 0.65), Math.max(begun + attack, off - 0.01));
-    output.gain.exponentialRampToValueAtTime(0.0001, off + release);
+    const at = Math.max(begun + heldFor, begun + attack);
+    output.gain.setValueAtTime(Math.max(0.0001, level), at);
+    output.gain.exponentialRampToValueAtTime(0.0001, at + release);
   }
   const pitched: Pitched[] = [];
   if (instrument === "drums") {
@@ -151,9 +163,9 @@ export function startVoice(
     pitched.push(...voiceTonal(ctx, output, instrument === "sampler" ? "keys" : instrument, pitch, begun, params, oscillators));
   }
   if (heldFor != null) stopAt(begun + Math.max(attack, heldFor) + release + 0.05);
-  const applyBend = (semitones: number) => {
+  const applyBend = (semitones: number, when = ctx.currentTime) => {
     const ratio = Math.pow(2, Math.max(-2, Math.min(2, semitones)) / 12);
-    const at = ctx.currentTime;
+    const at = Math.max(when, begun);
     for (const item of pitched) {
       const next = Math.max(item.kind === "rate" ? 0.05 : 20, item.base * ratio);
       item.node.setTargetAtTime(next, at, 0.012);
@@ -163,9 +175,9 @@ export function startVoice(
     release: releaseAt,
     stop: () => stopAt(ctx.currentTime),
     bend: applyBend,
-    vibrato: (amount) => {
+    vibrato: (amount, when = ctx.currentTime) => {
       const depth = Math.max(0, Math.min(1, amount)) * 14;
-      const at = ctx.currentTime;
+      const at = Math.max(when, begun);
       for (const item of pitched) item.vibrato?.setTargetAtTime(depth, at, 0.03);
     },
   };
@@ -295,11 +307,13 @@ export function scheduleMidiNotes(
   until: number,
   when: number,
   sampleFor: (pitch: number) => AudioBuffer | null,
+  controls: MidiControl[] = [],
 ) {
   const now = ctx.currentTime;
   for (const note of notes) {
+    const heldFor = soundingDuration(note, controls);
     const start = clipStart + note.start;
-    const end = start + note.duration;
+    const end = start + heldFor;
     if (end <= from + 0.001 || start >= until) continue;
     const skip = Math.max(0, from - start);
     const playStart = start + skip;
@@ -309,7 +323,14 @@ export function scheduleMidiNotes(
       held -= now - at;
       at = now;
     }
-    if (held <= 0.02) continue;
-    startVoice(ctx, destination, instrument, note.pitch, note.velocity, at, params, held, sampleFor(note.pitch));
+    if (held <= 0.01) continue;
+    const voice = startVoice(ctx, destination, instrument, note.pitch, note.velocity, at, params, held, sampleFor(note.pitch));
+    for (const event of controls) {
+      const abs = clipStart + event.time;
+      if (abs < start - 0.0001 || abs > end + 0.0001) continue;
+      const eventAt = when + (abs - from);
+      if (event.kind === "bend" && instrument !== "drums") voice.bend(event.value * 2, eventAt);
+      if (event.kind === "mod" && instrument !== "drums") voice.vibrato(event.value, eventAt);
+    }
   }
 }

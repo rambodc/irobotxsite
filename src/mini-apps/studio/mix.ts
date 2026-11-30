@@ -1,4 +1,4 @@
-import { padSlot, paramsOf, scheduleMidiNotes } from "./instruments";
+import { cutoffHz, driveCurve, padSlot, paramsOf, scheduleMidiNotes } from "./instruments";
 import {
   clipGainAt,
   isAudible,
@@ -134,9 +134,21 @@ export function scheduleMix(
     const same = project.clips.filter((clip) => clip.trackId === track.id);
     for (const clip of same) {
       if (isMidiClip(clip) && track.instrument && clip.notes) {
+        const input = ctx.createGain();
+        const filter = ctx.createBiquadFilter();
+        filter.type = "lowpass";
+        filter.frequency.value = cutoffHz(track.cutoff);
+        filter.Q.value = 0.4 + track.resonance * 12;
+        const drive = ctx.createWaveShaper();
+        drive.curve = driveCurve(track.drive);
+        input.connect(filter);
+        filter.connect(drive);
+        drive.connect(gain);
+        const controls = clip.controls ?? [];
+        scheduleExpression(filter, track, controls, clip.start, from, when);
         scheduleMidiNotes(
           ctx,
-          gain,
+          input,
           track.instrument,
           clip.notes,
           clip.start,
@@ -145,6 +157,7 @@ export function scheduleMix(
           until,
           when,
           (pitch) => padSample(track, pitch, bufferFor),
+          controls,
         );
         continue;
       }
@@ -224,6 +237,29 @@ export function wireMaster(ctx: BaseAudioContext, master: GainNode, destination:
 }
 
 export { makeSoftClip };
+
+function scheduleExpression(
+  filter: BiquadFilterNode,
+  track: Track,
+  controls: { time: number; kind: string; value: number }[],
+  clipStart: number,
+  from: number,
+  when: number,
+) {
+  let mod = 0;
+  let pressure = 0;
+  const marks = [{ time: Math.max(from, clipStart), mod, pressure }];
+  for (const event of [...controls].sort((a, b) => a.time - b.time)) {
+    if (event.kind !== "mod" && event.kind !== "pressure") continue;
+    if (event.kind === "mod") mod = event.value;
+    if (event.kind === "pressure") pressure = event.value;
+    marks.push({ time: clipStart + event.time, mod, pressure });
+  }
+  for (const mark of marks) {
+    const hz = cutoffHz(Math.min(1, track.cutoff + mark.pressure * 0.3 + mark.mod * 0.22));
+    filter.frequency.setTargetAtTime(hz, Math.max(0, when + (mark.time - from)), 0.015);
+  }
+}
 
 function padSample(track: Track, pitch: number, bufferFor: (assetId: string) => AudioBuffer | undefined): AudioBuffer | null {
   if (track.instrument !== "sampler") return null;

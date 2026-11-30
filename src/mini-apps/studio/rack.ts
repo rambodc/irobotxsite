@@ -1,4 +1,4 @@
-import { cutoffHz, padSlot, paramsOf, startVoice, type Voice } from "./instruments";
+import { cutoffHz, driveCurve, padSlot, paramsOf, startVoice, type Voice } from "./instruments";
 import { isAudible, volumeGain, type Project, type Track } from "./model";
 import { equalPowerPan } from "./mix";
 
@@ -162,14 +162,3 @@ function sampleFor(track: Track, pitch: number, bufferFor: (id: string) => Audio
   return id ? bufferFor(id) ?? null : null;
 }
 
-function driveCurve(amount: number): Float32Array<ArrayBuffer> {
-  const size = 256;
-  const curve = new Float32Array(new ArrayBuffer(size * 4));
-  const drive = 1 + amount * 8;
-  const norm = Math.tanh(drive);
-  for (let index = 0; index < size; index++) {
-    const x = (index / (size - 1)) * 2 - 1;
-    curve[index] = Math.tanh(x * drive) / norm;
-  }
-  return curve;
-}

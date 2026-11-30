@@ -2,13 +2,27 @@
 
 export type MidiStatus = "unsupported" | "denied" | "idle" | "connected";
 
-export type MidiMessage =
+export type MidiMessage = (
   | { type: "noteon"; note: number; velocity: number; channel: number }
   | { type: "noteoff"; note: number; channel: number }
   | { type: "cc"; cc: number; value: number; channel: number }
   | { type: "bend"; value: number; channel: number }
   | { type: "pressure"; value: number; channel: number }
-  | { type: "program"; program: number; channel: number };
+  | { type: "program"; program: number; channel: number }
+) & { timeStamp?: number };
+
+/** Map a MIDI event timestamp onto the arrangement clock, ahead of output latency. */
+export function eventPlayhead(input: {
+  playheadNow: number;
+  performanceNow: number;
+  eventTime: number;
+  outputLatency: number;
+  baseLatency: number;
+}): number {
+  const age = Math.max(0, (input.performanceNow - input.eventTime) / 1000);
+  const latency = Math.max(0, input.outputLatency) + Math.max(0, input.baseLatency);
+  return Math.max(0, input.playheadNow - age - latency);
+}
 
 /** Pads ship on MIDI channel 10. */
 export const PAD_CHANNEL = 9;
@@ -23,7 +37,7 @@ interface MidiPortLike {
   id: string;
   name?: string | null;
   state: string;
-  onmidimessage: ((event: { data: Uint8Array }) => void) | null;
+  onmidimessage: ((event: { data: Uint8Array; timeStamp?: number }) => void) | null;
 }
 
 interface MidiAccessLike {
@@ -98,6 +112,7 @@ export class MidiHub {
     chosen.onmidimessage = (event) => {
       const message = parseMidi(event.data);
       if (!message) return;
+      message.timeStamp = typeof event.timeStamp === "number" ? event.timeStamp : performance.now();
       this.flash();
       this.onMessage?.(message);
     };

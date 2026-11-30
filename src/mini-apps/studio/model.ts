@@ -37,6 +37,26 @@ export function splitNotes(notes: MidiNote[], at: number): { left: MidiNote[]; r
 export function cloneNotes(notes: MidiNote[] | undefined): MidiNote[] | undefined {
   return notes?.map((note) => ({ ...note, id: newId() }));
 }
+
+export function cloneControls(controls: MidiControl[] | undefined): MidiControl[] | undefined {
+  return controls?.map((event) => ({ ...event, id: newId() }));
+}
+
+export function splitControls(controls: MidiControl[] | undefined, at: number): { left?: MidiControl[]; right?: MidiControl[] } {
+  if (!controls?.length) return {};
+  return {
+    left: controls.filter((event) => event.time < at).map((event) => ({ ...event })),
+    right: controls.filter((event) => event.time >= at).map((event) => ({ ...event, id: newId(), time: event.time - at })),
+  };
+}
+
+export function cropControls(controls: MidiControl[] | undefined, shift: number, duration: number): MidiControl[] | undefined {
+  if (!controls?.length) return controls;
+  return controls
+    .map((event) => ({ ...event, time: event.time - shift }))
+    .filter((event) => event.time >= -0.0001 && event.time <= duration + 0.0001)
+    .map((event) => ({ ...event, time: Math.max(0, event.time) }));
+}
 export const BEATS_PER_BAR = 4;
 export const MIN_BPM = 40;
 export const MAX_BPM = 300;
@@ -87,6 +107,31 @@ export interface MidiNote {
   velocity: number;
 }
 
+export type MidiControlKind = "sustain" | "bend" | "mod" | "pressure";
+
+/** Controller moves stored on a MIDI clip, timed from the clip start. */
+export interface MidiControl {
+  id: string;
+  time: number;
+  kind: MidiControlKind;
+  value: number;
+}
+
+/** Pad taps shorter than this are kept and extended so the hit still speaks. */
+export const MIN_NOTE = 0.03;
+
+/** Key-up time, extended to the next pedal-up when CC64 is down. */
+export function soundingDuration(note: Pick<MidiNote, "start" | "duration">, controls: MidiControl[] | undefined): number {
+  const keyUp = note.start + note.duration;
+  let down = false;
+  const pedals = (controls ?? []).filter((event) => event.kind === "sustain").sort((a, b) => a.time - b.time);
+  for (const event of pedals) {
+    if (event.time <= keyUp + 0.0005) down = event.value >= 0.5;
+    else if (down) return Math.max(MIN_NOTE, event.time - note.start);
+  }
+  return Math.max(MIN_NOTE, note.duration);
+}
+
 export interface Track {
   id: string;
   name: string;
@@ -122,6 +167,8 @@ export interface Clip {
   fadeOut: number;
   /** Present on MIDI clips. Audio clips omit it. */
   notes?: MidiNote[];
+  /** Sustain, bend, mod wheel, and aftertouch for this clip. */
+  controls?: MidiControl[];
 }
 
 export interface LoopRegion {
@@ -369,6 +416,26 @@ function sanitizeTrack(track: Track, index: number, repairNames: boolean): Track
   };
 }
 
+function sanitizeControls(value: unknown): MidiControl[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const controls: MidiControl[] = [];
+  for (const event of value) {
+    if (!event || typeof event !== "object") continue;
+    const kind = event.kind;
+    const time = Number(event.time);
+    const amount = Number(event.value);
+    if (kind !== "sustain" && kind !== "bend" && kind !== "mod" && kind !== "pressure") continue;
+    if (!Number.isFinite(time) || !Number.isFinite(amount)) continue;
+    controls.push({
+      id: typeof event.id === "string" ? event.id : newId(),
+      time: Math.max(0, time),
+      kind,
+      value: kind === "bend" ? Math.min(1, Math.max(-1, amount)) : Math.min(1, Math.max(0, amount)),
+    });
+  }
+  return controls.length ? controls : undefined;
+}
+
 function sanitizeNotes(value: unknown): MidiNote[] | undefined {
   if (!Array.isArray(value)) return undefined;
   const notes: MidiNote[] = [];
@@ -412,7 +479,8 @@ export function sanitizeProject(value: Project | null | undefined): Project {
     .filter((clip) => clip && typeof clip.id === "string" && clip.duration >= MIN_CLIP && trackIds.has(clip.trackId))
     .map((clip) => {
       const notes = sanitizeNotes(clip.notes);
-      return notes ? { ...clip, notes, assetId: clip.assetId || "" } : { ...clip, notes: undefined };
+      const controls = sanitizeControls(clip.controls);
+      return notes ? { ...clip, notes, controls, assetId: clip.assetId || "" } : { ...clip, notes: undefined, controls: undefined };
     });
   const fallback = createProject();
   return {
@@ -666,12 +734,14 @@ export function trimClip(
         if (duration < MIN_CLIP) return clip;
         const next = clampFades({ ...clip, start, offset, duration });
         if (clip.notes) next.notes = cropNotes(clip.notes, start - clip.start, duration);
+        if (clip.controls) next.controls = cropControls(clip.controls, start - clip.start, duration);
         return next;
       }
       const max = isMidiClip(clip) ? clip.duration + 64 : Math.max(MIN_CLIP, sourceDuration - clip.offset);
       const duration = Math.min(max, Math.max(MIN_CLIP, time - clip.start));
       const next = clampFades({ ...clip, duration });
       if (clip.notes) next.notes = cropNotes(clip.notes, 0, duration);
+      if (clip.controls) next.controls = cropControls(clip.controls, 0, duration);
       return next;
     }),
   };
@@ -723,7 +793,8 @@ export function splitAt(
     const leftDuration = time - clip.start;
     const rightId = newId();
     const parts = clip.notes ? splitNotes(clip.notes, leftDuration) : null;
-    const left = clampFades({ ...clip, duration: leftDuration, fadeOut: 0, notes: parts?.left });
+    const controlParts = splitControls(clip.controls, leftDuration);
+    const left = clampFades({ ...clip, duration: leftDuration, fadeOut: 0, notes: parts?.left, controls: controlParts.left });
     const right = clampFades({
       ...clip,
       id: rightId,
@@ -732,6 +803,7 @@ export function splitAt(
       duration: clip.duration - leftDuration,
       fadeIn: 0,
       notes: parts?.right,
+      controls: controlParts.right,
     });
     clips.push(left, right);
     selection.push(left.id, right.id);
@@ -749,7 +821,13 @@ export function duplicateClips(
   const minStart = Math.min(...clips.map((clip) => clip.start));
   const maxEnd = Math.max(...clips.map((clip) => clip.start + clip.duration));
   const shift = Math.max(MIN_CLIP, maxEnd - minStart);
-  const copies = clips.map((clip) => ({ ...clip, id: newId(), start: clip.start + shift, notes: cloneNotes(clip.notes) }));
+  const copies = clips.map((clip) => ({
+    ...clip,
+    id: newId(),
+    start: clip.start + shift,
+    notes: cloneNotes(clip.notes),
+    controls: cloneControls(clip.controls),
+  }));
   return {
     project: { ...project, clips: [...project.clips, ...copies] },
     ids: copies.map((clip) => clip.id),
@@ -789,6 +867,7 @@ export function pasteClips(
       trackId: track.id,
       start: Math.max(0, at + (clip.start - minStart)),
       notes: cloneNotes(clip.notes),
+      controls: cloneControls(clip.controls),
     };
   });
   return { project: { ...project, clips: [...project.clips, ...clips] }, ids };

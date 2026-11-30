@@ -1,4 +1,4 @@
-import { newId, type MidiNote } from "./model";
+import { MIN_NOTE, newId, soundingDuration, type MidiControl, type MidiNote } from "./model";
 
 export interface OpenNote {
   pitch: number;
@@ -12,26 +12,44 @@ export function realizePerformance(
   finished: MidiNote[],
   open: OpenNote[],
   end: number,
-): { start: number; duration: number; notes: MidiNote[] } | null {
+  controls: MidiControl[] = [],
+): { start: number; duration: number; notes: MidiNote[]; controls: MidiControl[] } | null {
   const closed: MidiNote[] = [
-    ...finished,
+    ...finished.map((note) => ({ ...note, duration: Math.max(MIN_NOTE, note.duration) })),
     ...open
-      .filter((note) => end - note.start >= 0.02)
+      .filter((note) => end - note.start > 0)
       .map((note) => ({
         id: newId(),
         pitch: note.pitch,
         velocity: note.velocity,
         start: note.start,
-        duration: end - note.start,
+        duration: Math.max(MIN_NOTE, end - note.start),
       })),
   ];
   if (!closed.length) return null;
   const start = Math.min(...closed.map((note) => note.start));
-  const last = Math.max(...closed.map((note) => note.start + note.duration));
+  const shiftedNotes = closed.map((note) => ({ ...note, start: note.start - start }));
+  let priorSustain = 0;
+  const shiftedControls: MidiControl[] = [];
+  for (const event of [...controls].sort((a, b) => a.time - b.time)) {
+    if (event.time < start) {
+      if (event.kind === "sustain") priorSustain = event.value;
+      continue;
+    }
+    shiftedControls.push({ ...event, id: newId(), time: event.time - start });
+  }
+  if (priorSustain >= 0.5) {
+    shiftedControls.unshift({ id: newId(), time: 0, kind: "sustain", value: priorSustain });
+  }
+  const last = Math.max(
+    ...shiftedNotes.map((note) => note.start + soundingDuration(note, shiftedControls)),
+    ...shiftedControls.map((event) => event.time),
+  );
   return {
     start,
-    duration: Math.max(0.05, last - start + 0.04),
-    notes: closed.map((note) => ({ ...note, start: note.start - start })),
+    duration: Math.max(0.05, last + 0.04),
+    notes: shiftedNotes,
+    controls: shiftedControls,
   };
 }
 

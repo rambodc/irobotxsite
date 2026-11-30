@@ -1,4 +1,5 @@
 import { cutoffHz, driveCurve, padSlot, paramsOf, scheduleMidiNotes } from "./instruments";
+import type { SampleBank } from "./sampleBank";
 import {
   clipGainAt,
   isAudible,
@@ -112,6 +113,7 @@ export function scheduleMix(
   from: number,
   until: number,
   when: number,
+  bankFor: (id: string) => SampleBank | undefined = () => undefined,
 ): ScheduledMix {
   const sources: AudioBufferSourceNode[] = [];
   const tracks = new Map<string, ScheduledTrack>();
@@ -158,6 +160,7 @@ export function scheduleMix(
           when,
           (pitch) => padSample(track, pitch, bufferFor),
           controls,
+          track.instrument ? bankFor(track.instrument) : undefined,
         );
         continue;
       }
@@ -200,12 +203,13 @@ export async function renderMix(
   bufferFor: (assetId: string) => AudioBuffer | undefined,
   onProgress?: (amount: number) => void,
   sampleRate = 48000,
+  bankFor: (id: string) => SampleBank | undefined = () => undefined,
 ): Promise<AudioBuffer> {
   const end = Math.max(0.25, projectEnd(project) + 0.02);
   const offline = new OfflineAudioContext(2, Math.ceil(end * sampleRate), sampleRate);
   const master = offline.createGain();
   wireMaster(offline, master, offline.destination);
-  scheduleMix(offline, master, project, bufferFor, 0, end, 0);
+  scheduleMix(offline, master, project, bufferFor, 0, end, 0, bankFor);
   onProgress?.(0.08);
   const rendered = await offline.startRendering();
   onProgress?.(1);

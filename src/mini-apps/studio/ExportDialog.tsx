@@ -2,14 +2,19 @@ import { useEffect, useRef, useState } from "react";
 import { encodeMp3, encodeWav, downloadBlob, safeFilename } from "./encode";
 import { projectEnd, type Project } from "./model";
 import { renderMix } from "./mix";
+import type { SampleBank } from "./sampleBank";
 
 export default function ExportDialog({
   project,
   bufferFor,
+  bankFor,
+  prepare,
   onClose,
 }: {
   project: Project;
   bufferFor: (assetId: string) => AudioBuffer | undefined;
+  bankFor?: (id: string) => SampleBank | undefined;
+  prepare?: () => Promise<void>;
   onClose: () => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -37,9 +42,10 @@ export default function ExportDialog({
     setReady(null);
     setProgress(0.02);
     try {
+      if (prepare) await prepare();
       const audio = await renderMix(project, bufferFor, (amount) => {
         if (alive.current) setProgress(amount * (format === "mp3" ? 0.62 : 1));
-      });
+      }, 48000, bankFor);
       const channels = [audio.getChannelData(0).slice(), audio.numberOfChannels > 1 ? audio.getChannelData(1).slice() : audio.getChannelData(0).slice()];
       const blob =
         format === "wav"

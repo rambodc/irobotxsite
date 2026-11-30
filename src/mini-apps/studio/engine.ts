@@ -1,5 +1,6 @@
 import { volumeGain, type Project } from "./model";
 import { equalPowerPan, scheduleMix, wireMaster, type ScheduledMix } from "./mix";
+import type { SampleBank } from "./sampleBank";
 
 export interface Levels {
   peak: number;
@@ -22,6 +23,7 @@ export class MixEngine {
   private originPlayhead = 0;
   private project: Project | null = null;
   private bufferFor: (assetId: string) => AudioBuffer | undefined = () => undefined;
+  private bankFor: (id: string) => SampleBank | undefined = () => undefined;
   private topology = "";
   private mixSig = "";
   private raf = 0;
@@ -74,6 +76,10 @@ export class MixEngine {
 
   getLevels(): Levels {
     return this.levels;
+  }
+
+  setSampleBanks(bankFor: (id: string) => SampleBank | undefined) {
+    this.bankFor = bankFor;
   }
 
   async play(project: Project, bufferFor: (assetId: string) => AudioBuffer | undefined) {
@@ -140,6 +146,7 @@ export class MixEngine {
       this.originPlayhead,
       until,
       this.originCtx,
+      this.bankFor,
     );
     this.mixSig = "";
     this.applyMix(this.project);

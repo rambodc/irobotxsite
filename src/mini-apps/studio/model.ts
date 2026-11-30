@@ -61,16 +61,62 @@ export const BEATS_PER_BAR = 4;
 export const MIN_BPM = 40;
 export const MAX_BPM = 300;
 
-export type InstrumentId = "keys" | "bass" | "pad" | "lead" | "drums" | "sampler";
+export type InstrumentId =
+  | "keys"
+  | "bass"
+  | "pad"
+  | "lead"
+  | "drums"
+  | "sampler"
+  | "piano"
+  | "rhodes"
+  | "guitar"
+  | "organ"
+  | "mallets"
+  | "bells"
+  | "strings"
+  | "brass"
+  | "kit-room";
 
-export const INSTRUMENTS: { id: InstrumentId; label: string }[] = [
-  { id: "keys", label: "Keys" },
-  { id: "bass", label: "Bass" },
-  { id: "pad", label: "Pad" },
-  { id: "lead", label: "Lead" },
-  { id: "drums", label: "Drum kit" },
-  { id: "sampler", label: "Pad samples" },
+export const INSTRUMENT_GROUPS: { label: string; items: { id: InstrumentId; label: string }[] }[] = [
+  { label: "Piano", items: [{ id: "piano", label: "Grand piano" }] },
+  {
+    label: "Keys",
+    items: [
+      { id: "rhodes", label: "Electric piano" },
+      { id: "organ", label: "Organ" },
+      { id: "guitar", label: "Electric guitar" },
+      { id: "mallets", label: "Marimba" },
+      { id: "bells", label: "Tubular bells" },
+      { id: "keys", label: "Synth keys" },
+    ],
+  },
+  {
+    label: "Strings",
+    items: [
+      { id: "strings", label: "String ensemble" },
+      { id: "brass", label: "Trumpet" },
+    ],
+  },
+  {
+    label: "Synth",
+    items: [
+      { id: "bass", label: "Bass" },
+      { id: "pad", label: "Warm pad" },
+      { id: "lead", label: "Synth lead" },
+    ],
+  },
+  {
+    label: "Drums",
+    items: [
+      { id: "drums", label: "Drum kit" },
+      { id: "kit-room", label: "Room kit" },
+    ],
+  },
+  { label: "Samples", items: [{ id: "sampler", label: "Pad samples" }] },
 ];
+
+export const INSTRUMENTS: { id: InstrumentId; label: string }[] = INSTRUMENT_GROUPS.flatMap((group) => group.items);
 
 export type MidiTarget = "volume" | "pan" | "cutoff" | "resonance" | "attack" | "release" | "tone" | "drive";
 
@@ -514,7 +560,7 @@ export function armForRecord(project: Project, activeId: string | null): { proje
 
 /** Channel 10 pads play the drum kit even while a synth track is selected. */
 export function padTrack(project: Project): Track | null {
-  const kits = project.tracks.filter((track) => track.instrument === "drums" || track.instrument === "sampler");
+  const kits = project.tracks.filter((track) => track.instrument === "drums" || track.instrument === "kit-room" || track.instrument === "sampler");
   return kits.find((track) => track.armed) ?? kits.find((track) => /drum/i.test(track.name)) ?? kits[0] ?? null;
 }
 
@@ -567,9 +613,9 @@ export function applyProgram(
   program: number,
 ): { project: Project; changed: boolean } {
   const track = project.tracks.find((item) => item.id === activeId);
-  if (!track || !track.instrument || track.instrument === "drums") return { project, changed: false };
+  if (!track || !track.instrument || track.instrument === "drums" || track.instrument === "kit-room") return { project, changed: false };
   const instrument = presetFromProgram(program);
-  if (instrument === "drums" || instrument === track.instrument) return { project, changed: false };
+  if (instrument === "drums" || instrument === "kit-room" || instrument === track.instrument) return { project, changed: false };
   return { project: setTrack(project, track.id, { instrument }), changed: true };
 }
 

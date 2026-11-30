@@ -558,7 +558,7 @@ export default function StudioApp({ profile }: { profile: Profile }) {
 
   async function loadPad(index: number, file: File) {
     const project = live.current.view;
-    const track = project.tracks.find((item) => item.id === activeId) ?? project.tracks.find((item) => item.instrument) ?? project.tracks[0];
+    const track = padTrack(project) ?? project.tracks.find((item) => item.id === activeId) ?? project.tracks[0];
     if (!track) return;
     try {
       const asset = await decodeFile(file, engine().ctx);
@@ -638,8 +638,10 @@ export default function StudioApp({ profile }: { profile: Profile }) {
         if (cancel) return;
         const ids = new Set(decoded.map((asset) => asset.id));
         const project = sanitizeProject(stored.project);
-        project.clips = project.clips.filter((clip) => ids.has(clip.assetId));
+        project.clips = project.clips.filter((clip) => isMidiClip(clip) || ids.has(clip.assetId));
         dispatch({ past: [], present: project, future: [] });
+        const kit = project.tracks.find((track) => track.instrument === "drums") ?? project.tracks.find((track) => track.instrument);
+        setActiveId(kit?.id ?? project.tracks[0]?.id ?? null);
         setAssets(decoded);
       } catch {
         /* Keep the in-memory project when storage is unavailable. */
@@ -848,6 +850,10 @@ export default function StudioApp({ profile }: { profile: Profile }) {
   return (
     <div
       className="pulse"
+      onPointerDown={() => {
+        const ctx = engine().ctx;
+        if (ctx.state !== "running") void ctx.resume();
+      }}
       role="application"
       aria-label="Pulse Studio"
       onDragEnter={(event) => {
@@ -971,11 +977,12 @@ export default function StudioApp({ profile }: { profile: Profile }) {
             </div>
             <InstrumentStrip
               track={view.tracks.find((track) => track.id === activeId) ?? view.tracks.find((track) => track.instrument) ?? view.tracks[0] ?? null}
+              padsTrack={padTrack(view)}
               learning={learning}
               onLearn={(target) => setLearning((current) => (current === target ? null : target))}
               onPadFile={(index, file) => void loadPad(index, file)}
               onClearPad={(index) => {
-                const track = view.tracks.find((item) => item.id === activeId) ?? view.tracks[0];
+                const track = padTrack(view) ?? view.tracks.find((item) => item.id === activeId) ?? view.tracks[0];
                 if (!track) return;
                 const pads = [...track.pads];
                 pads[index] = null;

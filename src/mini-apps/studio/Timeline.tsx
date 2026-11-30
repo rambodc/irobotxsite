@@ -331,6 +331,7 @@ export default function Timeline({
                 className={`${dropTrack === track.id ? "pulse-head drop" : "pulse-head"}${activeTrackId === track.id ? " active" : ""}`}
                 style={{ "--c": track.color } as CSSProperties}
                 data-track-id={track.id}
+                onPointerDown={() => onActive(track.id)}
               >
                 <div className="pulse-head-row">
                   <input

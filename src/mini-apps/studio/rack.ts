@@ -1,5 +1,5 @@
 import { cutoffHz, padSlot, paramsOf, startVoice, type Voice } from "./instruments";
-import { isAudible, type Project, type Track } from "./model";
+import { isAudible, volumeGain, type Project, type Track } from "./model";
 import { equalPowerPan } from "./mix";
 
 interface Bus {
@@ -39,7 +39,7 @@ export class InstrumentRack {
       if (!track.instrument) continue;
       const bus = this.bus(track);
       const audible = isAudible(track, project.tracks) && (!soloed || track.solo);
-      bus.gain.gain.setTargetAtTime(audible ? track.volume * track.volume : 0, this.ctx.currentTime, 0.01);
+      bus.gain.gain.setTargetAtTime(audible ? volumeGain(track.volume) : 0, this.ctx.currentTime, 0.01);
       const pan = equalPowerPan(track.pan);
       bus.left.gain.setTargetAtTime(pan.left, this.ctx.currentTime, 0.01);
       bus.right.gain.setTargetAtTime(pan.right, this.ctx.currentTime, 0.01);

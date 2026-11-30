@@ -139,6 +139,8 @@ export interface Project {
   midiMap: Record<number, MidiTarget>;
   /** Set once named tracks have been given their built-in sounds. */
   instrumentsReady: boolean;
+  /** Bumped when named tracks need another repair pass. */
+  soundRevision: number;
 }
 
 export interface History {
@@ -184,6 +186,7 @@ export function createProject(): Project {
     loopOn: false,
     midiMap: { ...DEFAULT_MIDI_MAP },
     instrumentsReady: true,
+    soundRevision: 2,
   };
 }
 
@@ -245,10 +248,11 @@ export function isAudible(track: Track, tracks: Track[]): boolean {
   return !soloed || track.solo;
 }
 
-/** Quadratic taper so the fader spends more travel in the quiet range. */
+/** Mild fader law. The default position, 0.8, is unity gain. */
 export function volumeGain(volume: number): number {
   const value = Math.min(1, Math.max(0, volume));
-  return value * value;
+  const curve = Math.pow(value, 1.35);
+  return curve / Math.pow(0.8, 1.35);
 }
 
 export function volumeDb(volume: number): string {
@@ -330,10 +334,22 @@ function unit(value: unknown, fallback: number): number {
   return Math.min(1, Math.max(0, number));
 }
 
-function sanitizeTrack(track: Track, index: number, migrate: boolean): Track {
+function knownInstrument(value: unknown): InstrumentId | null {
+  return INSTRUMENTS.some((item) => item.id === value) ? (value as InstrumentId) : null;
+}
+
+function sanitizeTrack(track: Track, index: number, repairNames: boolean): Track {
   const base = makeTrack(track.name || `Audio ${index + 1}`, index, null);
-  let instrument = INSTRUMENTS.some((item) => item.id === track.instrument) ? track.instrument : null;
-  if (migrate) instrument = inferInstrument(track.name || "") ?? instrument;
+  const raw = (track as { instrument?: unknown }).instrument;
+  let instrument = knownInstrument(raw);
+  const inferred = inferInstrument(track.name || "");
+  const invalid = raw != null && raw !== "" && instrument == null;
+  if (repairNames) {
+    if (!instrument) instrument = inferred;
+    else if (inferred === "drums" && instrument !== "drums" && instrument !== "sampler") instrument = "drums";
+  } else if (invalid) {
+    instrument = inferred;
+  }
   const pads = emptyPads().map((slot, pad) => (typeof track.pads?.[pad] === "string" ? track.pads[pad] : slot));
   return {
     ...base,
@@ -387,10 +403,10 @@ function sanitizeMap(value: unknown): Record<number, MidiTarget> {
 
 export function sanitizeProject(value: Project | null | undefined): Project {
   if (!value || !Array.isArray(value.tracks) || !Array.isArray(value.clips)) return createProject();
-  const migrate = value.instrumentsReady !== true;
+  const revision = typeof value.soundRevision === "number" ? value.soundRevision : 0;
   const tracks = value.tracks
     .filter((track) => track && typeof track.id === "string")
-    .map((track, index) => sanitizeTrack(track, index, migrate));
+    .map((track, index) => sanitizeTrack(track, index, revision < 2));
   const trackIds = new Set(tracks.map((track) => track.id));
   const clips = value.clips
     .filter((clip) => clip && typeof clip.id === "string" && clip.duration >= MIN_CLIP && trackIds.has(clip.trackId))
@@ -411,6 +427,7 @@ export function sanitizeProject(value: Project | null | undefined): Project {
     loopOn: Boolean(value.loopOn),
     midiMap: sanitizeMap(value.midiMap),
     instrumentsReady: true,
+    soundRevision: 2,
   };
 }
 

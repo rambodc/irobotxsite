@@ -20,7 +20,7 @@ export default function InstrumentStrip({
   const pads = padsTrack ?? track;
   if (!track || !pads) return null;
   return (
-    <section className="pulse-inst" aria-label="Instrument">
+    <section className="pulse-inst" id="pulse-knobs" aria-label="Knobs and pads">
       <div className="pulse-learn-row">
         {MIDI_TARGETS.map((target) => (
           <button

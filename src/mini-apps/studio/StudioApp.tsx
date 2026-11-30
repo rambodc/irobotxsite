@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
+  ChevronDown,
   Copy,
   FolderOpen,
   Keyboard,
@@ -118,6 +119,7 @@ export default function StudioApp({ profile }: { profile: Profile }) {
   const [selection, setSelection] = useState<string[]>([]);
   const [assets, setAssets] = useState<Asset[]>([]);
   const [snap, setSnap] = useState(() => readNumber("pulse-studio-snap", 1, 0, 1) === 1);
+  const [knobsOpen, setKnobsOpen] = useState(() => readNumber("pulse-studio-knobs", 0, 0, 1) === 1);
   const [pxPerSec, setPxPerSec] = useState(() => readNumber("pulse-studio-zoom", 88, 18, 360));
   const [playing, setPlaying] = useState(false);
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -679,10 +681,11 @@ export default function StudioApp({ profile }: { profile: Profile }) {
     try {
       localStorage.setItem("pulse-studio-snap", snap ? "1" : "0");
       localStorage.setItem("pulse-studio-zoom", String(pxPerSec));
+      localStorage.setItem("pulse-studio-knobs", knobsOpen ? "1" : "0");
     } catch {
       /* Ignore storage failures. */
     }
-  }, [snap, pxPerSec]);
+  }, [snap, pxPerSec, knobsOpen]);
 
   useEffect(() => {
     if (!toast) return;
@@ -962,6 +965,16 @@ export default function StudioApp({ profile }: { profile: Profile }) {
               <strong>Arrangement</strong>
               <span className="pulse-tag">{selectedCount ? `${selectedCount} selected` : "No selection"}</span>
               <span className={snap ? "pulse-tag on" : "pulse-tag"}>{snap ? "Snap · Beat" : "Snap off"}</span>
+              <button
+                type="button"
+                className={knobsOpen ? "pulse-fold on" : "pulse-fold"}
+                aria-expanded={knobsOpen}
+                aria-controls="pulse-knobs"
+                onClick={() => setKnobsOpen((open) => !open)}
+              >
+                Knobs & pads
+                <ChevronDown size={14} />
+              </button>
               <div className="pulse-tools">
                 <button type="button" className="pulse-tool" aria-label="Add track" onClick={() => {
                   const next = addTrack(view, undefined, midiStatus === "connected" ? "keys" : null);
@@ -975,7 +988,7 @@ export default function StudioApp({ profile }: { profile: Profile }) {
                 <button type="button" className="pulse-tool" aria-label="Redo" disabled={!history.future.length} onClick={redo}><Redo2 size={13} /></button>
               </div>
             </div>
-            <InstrumentStrip
+            {knobsOpen && <InstrumentStrip
               track={view.tracks.find((track) => track.id === activeId) ?? view.tracks.find((track) => track.instrument) ?? view.tracks[0] ?? null}
               padsTrack={padTrack(view)}
               learning={learning}
@@ -988,7 +1001,7 @@ export default function StudioApp({ profile }: { profile: Profile }) {
                 pads[index] = null;
                 commit(setTrack(view, track.id, { pads }));
               }}
-            />
+            />}
             <Timeline
               project={view}
               assets={assetMap}

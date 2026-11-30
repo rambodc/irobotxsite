@@ -134,12 +134,14 @@
   font-weight: 600;
 }
 .pulse-bpm {
-  width: 58px;
+  width: 5ch;
   border: 0;
   background: transparent;
   color: var(--cy);
   font-size: 14px;
   text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
 }
 .pulse-check { display: flex; align-items: center; gap: 6px; color: var(--tx2); }
 .pulse-check input { accent-color: var(--cy); }
@@ -209,6 +211,7 @@
   font-size: 10px;
 }
 .pulse-learn-row button.on, .pulse-metro.on { color: #25e8ff; border-color: rgba(37, 232, 255, 0.6); box-shadow: 0 0 10px rgba(37, 232, 255, 0.25); }
+.pulse-metro.off { color: #ff8aa8; border-color: rgba(255, 47, 106, 0.55); background: rgba(255, 47, 106, 0.12); }
 .pulse-pads { display: flex; gap: 6px; }
 .pulse-pad {
   position: relative;
@@ -662,21 +665,44 @@
 }
 .pulse-play:hover { filter: brightness(1.06); }
 .pulse-time {
+  display: flex;
+  align-items: baseline;
+  flex: none;
+  width: 11ch;
   font-size: 30px;
   letter-spacing: 0.04em;
   text-shadow: 0 0 18px #25e8ff55;
   font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
 }
-.pulse-time small { font-size: 16px; color: var(--tx3); }
-.pulse-readout { display: flex; flex-direction: column; gap: 2px; min-width: 72px; }
+.pulse-time span {
+  display: inline-block;
+  width: 6ch;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.pulse-time small {
+  display: inline-block;
+  width: 4.5ch;
+  font-size: 16px;
+  color: var(--tx3);
+  font-variant-numeric: tabular-nums;
+}
+.pulse-readout { display: flex; flex-direction: column; gap: 2px; min-width: 8ch; flex: none; }
 .pulse-readout span {
   color: var(--tx3);
   font-size: 9px;
   letter-spacing: 0.16em;
   text-transform: uppercase;
 }
-.pulse-readout b { font-size: 16px; }
-.pulse-readout b.cy { color: var(--cy); }
+.pulse-readout b {
+  display: inline-block;
+  width: 8ch;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+.pulse-readout b.cy { color: var(--cy); width: auto; }
 .pulse-gap { width: 1px; height: 38px; background: rgba(255, 255, 255, 0.12); flex: none; }
 .pulse-loops { display: flex; gap: 4px; }
 .pulse-clip,

@@ -134,7 +134,7 @@ export default function StudioApp({ profile }: { profile: Profile }) {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [recording, setRecording] = useState(false);
   const [counting, setCounting] = useState<number | null>(null);
-  const [metronome, setMetronome] = useState(true);
+  const [metronome, setMetronome] = useState(() => readNumber("pulse-studio-click", 1, 0, 1) === 1);
   const [rollId, setRollId] = useState<string | null>(null);
   const [knobText, setKnobText] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
@@ -322,7 +322,9 @@ export default function StudioApp({ profile }: { profile: Profile }) {
     await eng.ctx.resume();
     const beat = beatLength(live.current.view.bpm);
     setCounting(4);
-    for (let index = 0; index < 4; index++) eng.click(eng.ctx.currentTime + index * beat, index === 0);
+    if (metronome) {
+      for (let index = 0; index < 4; index++) eng.click(eng.ctx.currentTime + index * beat, index === 0);
+    }
     window.clearTimeout(countTimer.current);
     countTimer.current = window.setTimeout(() => {
       void (async () => {
@@ -441,7 +443,7 @@ export default function StudioApp({ profile }: { profile: Profile }) {
 
   function scheduleClicks() {
     const eng = engineRef.current;
-    if (!eng?.isPlaying || (!metronome && !recRef.current.on)) return;
+    if (!eng?.isPlaying || !metronome) return;
     const beat = beatLength(live.current.view.bpm);
     const position = eng.getPlayhead();
     const first = Math.ceil((position + 0.02) / beat);
@@ -682,10 +684,11 @@ export default function StudioApp({ profile }: { profile: Profile }) {
       localStorage.setItem("pulse-studio-snap", snap ? "1" : "0");
       localStorage.setItem("pulse-studio-zoom", String(pxPerSec));
       localStorage.setItem("pulse-studio-knobs", knobsOpen ? "1" : "0");
+      localStorage.setItem("pulse-studio-click", metronome ? "1" : "0");
     } catch {
       /* Ignore storage failures. */
     }
-  }, [snap, pxPerSec, knobsOpen]);
+  }, [snap, pxPerSec, knobsOpen, metronome]);
 
   useEffect(() => {
     if (!toast) return;

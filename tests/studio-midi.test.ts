@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   applyProgram,
+  MIN_NOTE,
+  soundingDuration,
   volumeGain,
   armForRecord,
   assignMidi,
@@ -16,7 +18,7 @@ import {
   type Project,
   type Track,
 } from "../src/mini-apps/studio/model";
-import { padCcSlot, parseMidi, preferMpk } from "../src/mini-apps/studio/midi";
+import { eventPlayhead, padCcSlot, parseMidi, preferMpk } from "../src/mini-apps/studio/midi";
 import { drumPiece, padSlot, velocityGain } from "../src/mini-apps/studio/instruments";
 import { realizePerformance } from "../src/mini-apps/studio/notes";
 
@@ -102,6 +104,26 @@ describe("pulse studio midi", () => {
     expect(repaired.soundRevision).toBe(2);
     const chosen = setTrack(repaired, "b", { instrument: null });
     expect(sanitizeProject(chosen).tracks.find((track) => track.id === "b")?.instrument).toBeNull();
+  });
+
+  it("holds a released note until the sustain pedal lifts", () => {
+    const note = { start: 0.2, duration: 0.05 };
+    const controls = [
+      { id: "a", time: 0.1, kind: "sustain" as const, value: 1 },
+      { id: "b", time: 0.8, kind: "sustain" as const, value: 0 },
+    ];
+    expect(soundingDuration(note, controls)).toBeCloseTo(0.6);
+    expect(soundingDuration({ start: 0, duration: 0.004 }, [])).toBe(MIN_NOTE);
+  });
+
+  it("stamps a MIDI event ahead of output latency", () => {
+    expect(eventPlayhead({
+      playheadNow: 2,
+      performanceNow: 5000,
+      eventTime: 4970,
+      outputLatency: 0.01,
+      baseLatency: 0.005,
+    })).toBeCloseTo(2 - 0.03 - 0.015);
   });
 
   it("keeps soft pad hits and the default fader audible", () => {

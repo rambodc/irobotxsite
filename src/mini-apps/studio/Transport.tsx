@@ -118,8 +118,8 @@ export default function Transport({
       <div className="pulse-gap" />
       <div className="pulse-readout">
         <span>Loop</span>
-        <button type="button" className={metronome ? "pulse-metro on" : "pulse-metro"} aria-pressed={metronome} onClick={onMetronome}>
-          {metronome ? "Click on" : "Click"}
+        <button type="button" className={metronome ? "pulse-metro on" : "pulse-metro off"} aria-pressed={metronome} onClick={onMetronome}>
+          {metronome ? "Click on" : "Click off"}
         </button>
         <div className="pulse-loops">
           <button type="button" className={project.loopOn ? "toggle on" : "toggle"} aria-pressed={project.loopOn} onClick={onToggleLoop}>

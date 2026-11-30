@@ -44,6 +44,8 @@ import {
   type ClipboardClip,
   type History,
   type KnobCatch,
+  MIN_NOTE,
+  type MidiControl,
   type MidiNote,
   type MidiTarget,
   type Project,
@@ -51,7 +53,7 @@ import {
 } from "./model";
 import { decodeFile, decodeStored, isAudioFile, type Asset } from "./assets";
 import { MixEngine } from "./engine";
-import { MidiHub, PAD_CHANNEL, padCcSlot, type MidiMessage, type MidiStatus } from "./midi";
+import { eventPlayhead, MidiHub, PAD_CHANNEL, padCcSlot, type MidiMessage, type MidiStatus } from "./midi";
 import { padSlot } from "./instruments";
 import { realizePerformance, type OpenNote } from "./notes";
 import { InstrumentRack } from "./rack";
@@ -65,6 +67,7 @@ import "./studio.css";
 
 type Held = OpenNote & { trackId: string };
 type Taken = MidiNote & { trackId: string };
+type RecControl = MidiControl & { trackId: string };
 
 type Dialog = "export" | "keys" | null;
 
@@ -134,7 +137,7 @@ export default function StudioApp({ profile }: { profile: Profile }) {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [recording, setRecording] = useState(false);
   const [counting, setCounting] = useState<number | null>(null);
-  const [metronome, setMetronome] = useState(true);
+  const [metronome, setMetronome] = useState(() => readNumber("pulse-studio-click", 1, 0, 1) === 1);
   const [rollId, setRollId] = useState<string | null>(null);
   const [knobText, setKnobText] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
@@ -146,7 +149,13 @@ export default function StudioApp({ profile }: { profile: Profile }) {
   const actions = useRef<StudioActions | null>(null);
   const hubRef = useRef<MidiHub | null>(null);
   const rackRef = useRef<InstrumentRack | null>(null);
-  const recRef = useRef<{ on: boolean; finished: Taken[]; open: Held[] }>({ on: false, finished: [], open: [] });
+  const recRef = useRef<{ on: boolean; finished: Taken[]; open: Held[]; controls: RecControl[]; sustain: boolean }>({
+    on: false,
+    finished: [],
+    open: [],
+    controls: [],
+    sustain: false,
+  });
   const pickupRef = useRef(new Map<string, KnobCatch>());
   const knobTimer = useRef(0);
   const clicksRef = useRef(new Set<number>());
@@ -256,6 +265,34 @@ export default function StudioApp({ profile }: { profile: Profile }) {
     return keyTracks(project, activeId);
   }
 
+  function stamp(timeStamp?: number): number {
+    const eng = engine();
+    return eventPlayhead({
+      playheadNow: eng.getPlayhead(),
+      performanceNow: performance.now(),
+      eventTime: timeStamp ?? performance.now(),
+      outputLatency: eng.ctx.outputLatency || 0,
+      baseLatency: eng.ctx.baseLatency || 0,
+    });
+  }
+
+  function expressionTracks(project: Project): Track[] {
+    const armed = project.tracks.filter((track) => track.instrument && track.armed);
+    if (armed.length) return armed;
+    const tracks = keyTracks(project, activeId);
+    const kit = padTrack(project);
+    if (kit && !tracks.some((track) => track.id === kit.id)) tracks.push(kit);
+    return tracks;
+  }
+
+  function recordControl(kind: MidiControl["kind"], value: number, timeStamp?: number) {
+    if (!recRef.current.on) return;
+    const time = stamp(timeStamp);
+    for (const track of expressionTracks(live.current.view)) {
+      recRef.current.controls.push({ id: newId(), trackId: track.id, time, kind, value });
+    }
+  }
+
   function finishRecording() {
     window.clearTimeout(countTimer.current);
     setCounting(null);
@@ -264,21 +301,27 @@ export default function StudioApp({ profile }: { profile: Profile }) {
     if (engineRef.current) engineRef.current.keepRunning = () => false;
     setRecording(false);
     const end = playhead();
-    const groups = new Map<string, { finished: MidiNote[]; open: OpenNote[] }>();
+    if (recRef.current.sustain) {
+      for (const track of expressionTracks(live.current.view)) {
+        recRef.current.controls.push({ id: newId(), trackId: track.id, time: end, kind: "sustain", value: 0 });
+      }
+    }
+    const groups = new Map<string, { finished: MidiNote[]; open: OpenNote[]; controls: MidiControl[] }>();
     const group = (trackId: string) => {
       const existing = groups.get(trackId);
       if (existing) return existing;
-      const created = { finished: [] as MidiNote[], open: [] as OpenNote[] };
+      const created = { finished: [] as MidiNote[], open: [] as OpenNote[], controls: [] as MidiControl[] };
       groups.set(trackId, created);
       return created;
     };
     for (const note of recRef.current.finished) group(note.trackId).finished.push(note);
     for (const note of recRef.current.open) group(note.trackId).open.push(note);
-    recRef.current = { on: false, finished: [], open: [] };
+    for (const event of recRef.current.controls) group(event.trackId).controls.push(event);
+    recRef.current = { on: false, finished: [], open: [], controls: [], sustain: false };
     clicksRef.current.clear();
     const project = live.current.view;
     const clips = [...groups.entries()].flatMap(([trackId, item]) => {
-      const taken = realizePerformance(item.finished, item.open, end);
+      const taken = realizePerformance(item.finished, item.open, end, item.controls);
       if (!taken || !project.tracks.some((track) => track.id === trackId && track.instrument)) return [];
       return [{
         id: newId(),
@@ -291,6 +334,7 @@ export default function StudioApp({ profile }: { profile: Profile }) {
         fadeIn: 0,
         fadeOut: 0,
         notes: taken.notes.map((note) => ({ ...note, id: newId() })),
+        controls: taken.controls,
       }];
     });
     if (!clips.length) return;
@@ -322,7 +366,9 @@ export default function StudioApp({ profile }: { profile: Profile }) {
     await eng.ctx.resume();
     const beat = beatLength(live.current.view.bpm);
     setCounting(4);
-    for (let index = 0; index < 4; index++) eng.click(eng.ctx.currentTime + index * beat, index === 0);
+    if (metronome) {
+      for (let index = 0; index < 4; index++) eng.click(eng.ctx.currentTime + index * beat, index === 0);
+    }
     window.clearTimeout(countTimer.current);
     countTimer.current = window.setTimeout(() => {
       void (async () => {
@@ -335,41 +381,49 @@ export default function StudioApp({ profile }: { profile: Profile }) {
           playingRef.current = true;
           setPlaying(true);
         }
-        recRef.current = { on: true, finished: [], open: [] };
+        recRef.current = { on: true, finished: [], open: [], controls: [], sustain: false };
         eng.keepRunning = () => recRef.current.on;
         setRecording(true);
       })();
     }, beat * 4 * 1000);
   }
 
-  function strike(note: number, velocity: number, channel: number, down: boolean) {
+  function strike(note: number, velocity: number, channel: number, down: boolean, timeStamp?: number) {
     const project = live.current.view;
     const targets = destinations(project, note, channel);
-    const eng = engine();
+    const at = stamp(timeStamp);
     if (down) {
       for (const track of targets) rack().noteOn(track, note, velocity);
       if (!recRef.current.on) return;
       for (const track of targets) {
+        const previous = recRef.current.open.find((item) => item.trackId === track.id && item.pitch === note);
+        if (previous) {
+          recRef.current.finished.push({
+            id: newId(),
+            trackId: track.id,
+            pitch: previous.pitch,
+            velocity: previous.velocity,
+            start: previous.start,
+            duration: Math.max(MIN_NOTE, at - previous.start),
+          });
+        }
         recRef.current.open = recRef.current.open.filter((item) => item.trackId !== track.id || item.pitch !== note);
-        recRef.current.open.push({ trackId: track.id, pitch: note, velocity, start: eng.getPlayhead() });
+        recRef.current.open.push({ trackId: track.id, pitch: note, velocity, start: at });
       }
       return;
     }
     for (const track of targets) rack().noteOff(track, note);
     if (!recRef.current.on) return;
-    const end = eng.getPlayhead();
     recRef.current.open = recRef.current.open.filter((item) => {
       if (item.pitch !== note || !targets.some((track) => track.id === item.trackId)) return true;
-      if (end - item.start >= 0.02) {
-        recRef.current.finished.push({
-          id: newId(),
-          trackId: item.trackId,
-          pitch: item.pitch,
-          velocity: item.velocity,
-          start: item.start,
-          duration: end - item.start,
-        });
-      }
+      recRef.current.finished.push({
+        id: newId(),
+        trackId: item.trackId,
+        pitch: item.pitch,
+        velocity: item.velocity,
+        start: item.start,
+        duration: Math.max(MIN_NOTE, at - item.start),
+      });
       return false;
     });
   }
@@ -386,10 +440,12 @@ export default function StudioApp({ profile }: { profile: Profile }) {
     }
     if (message.type === "bend") {
       rack().setBend(message.value);
+      recordControl("bend", message.value, message.timeStamp);
       return;
     }
     if (message.type === "pressure") {
       rack().setPressure(message.value);
+      recordControl("pressure", message.value, message.timeStamp);
       return;
     }
     if (message.type === "program") {
@@ -402,16 +458,20 @@ export default function StudioApp({ profile }: { profile: Profile }) {
     }
     if (message.type === "cc") {
       if (message.cc === 64) {
-        rack().sustain(message.value >= 0.5);
+        const down = message.value >= 0.5;
+        rack().sustain(down);
+        recRef.current.sustain = down;
+        recordControl("sustain", message.value, message.timeStamp);
         return;
       }
       const slot = message.channel === PAD_CHANNEL ? padCcSlot(message.cc) : null;
       if (slot != null) {
-        strike(36 + slot, Math.max(0.05, message.value), PAD_CHANNEL, message.value > 0);
+        strike(36 + slot, Math.max(0.05, message.value), PAD_CHANNEL, message.value > 0, message.timeStamp);
         return;
       }
       if (message.cc === 1 && !learning && project.midiMap[1] == null) {
         rack().setMod(message.value);
+        recordControl("mod", message.value, message.timeStamp);
         return;
       }
       if (learning) {
@@ -435,13 +495,13 @@ export default function StudioApp({ profile }: { profile: Profile }) {
       showKnob(knobReadout(track.name, target, target === "pan" ? message.value * 2 - 1 : message.value));
       return;
     }
-    if (message.type === "noteon") strike(message.note, message.velocity, message.channel, true);
-    if (message.type === "noteoff") strike(message.note, 0, message.channel, false);
+    if (message.type === "noteon") strike(message.note, message.velocity, message.channel, true, message.timeStamp);
+    if (message.type === "noteoff") strike(message.note, 0, message.channel, false, message.timeStamp);
   }
 
   function scheduleClicks() {
     const eng = engineRef.current;
-    if (!eng?.isPlaying || (!metronome && !recRef.current.on)) return;
+    if (!eng?.isPlaying || !metronome) return;
     const beat = beatLength(live.current.view.bpm);
     const position = eng.getPlayhead();
     const first = Math.ceil((position + 0.02) / beat);
@@ -682,10 +742,11 @@ export default function StudioApp({ profile }: { profile: Profile }) {
       localStorage.setItem("pulse-studio-snap", snap ? "1" : "0");
       localStorage.setItem("pulse-studio-zoom", String(pxPerSec));
       localStorage.setItem("pulse-studio-knobs", knobsOpen ? "1" : "0");
+      localStorage.setItem("pulse-studio-click", metronome ? "1" : "0");
     } catch {
       /* Ignore storage failures. */
     }
-  }, [snap, pxPerSec, knobsOpen]);
+  }, [snap, pxPerSec, knobsOpen, metronome]);
 
   useEffect(() => {
     if (!toast) return;

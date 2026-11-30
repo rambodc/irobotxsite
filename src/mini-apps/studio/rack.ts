@@ -1,4 +1,5 @@
 import { cutoffHz, driveCurve, padSlot, paramsOf, startVoice, type Voice } from "./instruments";
+import type { SampleBank } from "./sampleBank";
 import { isAudible, volumeGain, type Project, type Track } from "./model";
 import { equalPowerPan } from "./mix";
 
@@ -21,12 +22,17 @@ export class InstrumentRack {
   private mod = 0;
   private pressure = 0;
   private last: Project | null = null;
+  private banks = new Map<string, SampleBank>();
 
   constructor(
     private ctx: AudioContext,
     private master: AudioNode,
     private bufferFor: (id: string) => AudioBuffer | undefined,
   ) {}
+
+  setBanks(banks: Map<string, SampleBank>) {
+    this.banks = banks;
+  }
 
   setBuffers(bufferFor: (id: string) => AudioBuffer | undefined) {
     this.bufferFor = bufferFor;
@@ -69,6 +75,7 @@ export class InstrumentRack {
       paramsOf(track),
       undefined,
       sample,
+      track.instrument ? this.banks.get(track.instrument) : undefined,
     );
     voice.bend(track.instrument === "drums" ? 0 : this.bend);
     voice.vibrato(track.instrument === "drums" ? 0 : this.mod);

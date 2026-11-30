@@ -1,3 +1,4 @@
+import { pickSample, sampleFallback, type SampleBank } from "./sampleBank";
 import { soundingDuration, type InstrumentId, type MidiControl, type MidiNote, type Track } from "./model";
 
 export interface SynthParams {
@@ -108,6 +109,7 @@ export function startVoice(
   params: SynthParams,
   heldFor?: number,
   sample?: AudioBuffer | null,
+  bank?: SampleBank | null,
 ): Voice {
   const output = ctx.createGain();
   output.connect(destination);
@@ -148,7 +150,10 @@ export function startVoice(
     output.gain.exponentialRampToValueAtTime(0.0001, at + release);
   }
   const pitched: Pitched[] = [];
-  if (instrument === "drums") {
+  const played = playSample(ctx, output, instrument, pitch, velocity, begun, sources, pitched, bank);
+  if (played) {
+    /* sampled voice */
+  } else if (instrument === "drums" || instrument === "kit-room") {
     voiceDrum(ctx, output, drumPiece(pitch), begun, sources, oscillators);
   } else if (instrument === "sampler" && sample) {
     const source = ctx.createBufferSource();
@@ -160,7 +165,9 @@ export function startVoice(
     sources.push(source);
     pitched.push({ kind: "rate", node: source.playbackRate, base: root });
   } else {
-    pitched.push(...voiceTonal(ctx, output, instrument === "sampler" ? "keys" : instrument, pitch, begun, params, oscillators));
+    const fallback = sampleFallback(instrument) ?? (instrument === "sampler" ? "keys" : instrument);
+    const tonal = fallback === "drums" ? "keys" : fallback;
+    pitched.push(...voiceTonal(ctx, output, tonal, pitch, begun, params, oscillators));
   }
   if (heldFor != null) stopAt(begun + Math.max(attack, heldFor) + release + 0.05);
   const applyBend = (semitones: number, when = ctx.currentTime) => {
@@ -188,6 +195,31 @@ interface Pitched {
   node: AudioParam;
   base: number;
   vibrato?: AudioParam;
+}
+
+function playSample(
+  ctx: BaseAudioContext,
+  output: GainNode,
+  instrument: InstrumentId,
+  pitch: number,
+  velocity: number,
+  when: number,
+  sources: AudioBufferSourceNode[],
+  pitched: Pitched[],
+  bank?: SampleBank | null,
+): boolean {
+  if (!bank || bank.id !== instrument) return false;
+  const piece = bank.kind === "drum" ? drumPiece(pitch) : undefined;
+  const chosen = pickSample(bank, pitch, velocity, piece);
+  if (!chosen) return false;
+  const source = ctx.createBufferSource();
+  source.buffer = chosen.buffer;
+  source.playbackRate.setValueAtTime(chosen.rate, when);
+  source.connect(output);
+  source.start(when);
+  sources.push(source);
+  pitched.push({ kind: "rate", node: source.playbackRate, base: chosen.rate });
+  return true;
 }
 
 function voiceTonal(
@@ -308,6 +340,7 @@ export function scheduleMidiNotes(
   when: number,
   sampleFor: (pitch: number) => AudioBuffer | null,
   controls: MidiControl[] = [],
+  bank?: SampleBank | null,
 ) {
   const now = ctx.currentTime;
   for (const note of notes) {
@@ -324,7 +357,7 @@ export function scheduleMidiNotes(
       at = now;
     }
     if (held <= 0.01) continue;
-    const voice = startVoice(ctx, destination, instrument, note.pitch, note.velocity, at, params, held, sampleFor(note.pitch));
+    const voice = startVoice(ctx, destination, instrument, note.pitch, note.velocity, at, params, held, sampleFor(note.pitch), bank);
     for (const event of controls) {
       const abs = clipStart + event.time;
       if (abs < start - 0.0001 || abs > end + 0.0001) continue;

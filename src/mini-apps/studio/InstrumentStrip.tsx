@@ -52,7 +52,7 @@ export default function InstrumentStrip({
             >
               <span>{index + 1}</span>
               {name}
-              <small>{pads.pads[index] ? "Sample" : pads.instrument === "drums" ? "Kit" : "Empty"}</small>
+              <small>{pads.pads[index] ? "Sample" : pads.instrument === "drums" || pads.instrument === "kit-room" ? "Kit" : "Empty"}</small>
               <input
                 type="file"
                 accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac"

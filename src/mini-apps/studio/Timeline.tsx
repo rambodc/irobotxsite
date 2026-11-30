@@ -8,6 +8,7 @@ import {
   projectEnd,
   setFade,
   inferInstrument,
+  INSTRUMENT_GROUPS,
   INSTRUMENTS,
   setTrack,
   snapTime,
@@ -386,8 +387,12 @@ export default function Timeline({
                   }}
                 >
                   <option value="audio">Audio track</option>
-                  {INSTRUMENTS.map((item) => (
-                    <option key={item.id} value={item.id}>{item.label}</option>
+                  {INSTRUMENT_GROUPS.map((group) => (
+                    <optgroup key={group.label} label={group.label}>
+                      {group.items.map((item) => (
+                        <option key={item.id} value={item.id}>{item.label}</option>
+                      ))}
+                    </optgroup>
                   ))}
                 </select>
                 <Fader label={`Volume ${track.name}`} min={0} max={1} step={0.01} value={track.volume} text={volumeDb(track.volume)} color={track.color} onChange={(volume) => onPreview(setTrack(project, track.id, { volume }))} onCommit={(volume) => onCommit(setTrack(project, track.id, { volume }))} />

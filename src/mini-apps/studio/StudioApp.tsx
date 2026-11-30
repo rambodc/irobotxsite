@@ -55,6 +55,7 @@ import { decodeFile, decodeStored, isAudioFile, type Asset } from "./assets";
 import { MixEngine } from "./engine";
 import { eventPlayhead, MidiHub, PAD_CHANNEL, padCcSlot, type MidiMessage, type MidiStatus } from "./midi";
 import { padSlot } from "./instruments";
+import { isSampledInstrument, loadSampleBank, SAMPLE_CREDITS, type SampleBank } from "./sampleBank";
 import { realizePerformance, type OpenNote } from "./notes";
 import { InstrumentRack } from "./rack";
 import { clearStored, loadStored, saveStored } from "./store";
@@ -123,6 +124,8 @@ export default function StudioApp({ profile }: { profile: Profile }) {
   const [assets, setAssets] = useState<Asset[]>([]);
   const [snap, setSnap] = useState(() => readNumber("pulse-studio-snap", 1, 0, 1) === 1);
   const [knobsOpen, setKnobsOpen] = useState(() => readNumber("pulse-studio-knobs", 0, 0, 1) === 1);
+  const [sampleStatus, setSampleStatus] = useState("");
+  const [creditsOpen, setCreditsOpen] = useState(false);
   const [pxPerSec, setPxPerSec] = useState(() => readNumber("pulse-studio-zoom", 88, 18, 360));
   const [playing, setPlaying] = useState(false);
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -157,6 +160,7 @@ export default function StudioApp({ profile }: { profile: Profile }) {
     sustain: false,
   });
   const pickupRef = useRef(new Map<string, KnobCatch>());
+  const banksRef = useRef(new Map<string, SampleBank>());
   const knobTimer = useRef(0);
   const clicksRef = useRef(new Set<number>());
   const lastTweak = useRef(0);
@@ -725,6 +729,37 @@ export default function StudioApp({ profile }: { profile: Profile }) {
   }, [view, assets, boot]);
 
   useEffect(() => {
+    if (boot !== "ready") return;
+    const ids = view.tracks.map((track) => track.instrument).filter((id): id is NonNullable<typeof id> => isSampledInstrument(id));
+    const unique = [...new Set(ids)];
+    let cancel = false;
+    for (const id of unique) {
+      if (banksRef.current.has(id)) continue;
+      const label = SAMPLE_CREDITS.find((item) => item.id === id)?.label ?? "instrument";
+      setSampleStatus(`Loading ${label}…`);
+      void loadSampleBank(engine().ctx, id)
+        .then((bank) => {
+          if (cancel) return;
+          banksRef.current.set(id, bank);
+          const lookup = (key: string) => banksRef.current.get(key);
+          engineRef.current?.setSampleBanks(lookup);
+          rack().setBanks(banksRef.current);
+          if (unique.every((item) => banksRef.current.has(item))) setSampleStatus("");
+          if (engineRef.current?.isPlaying) void engineRef.current.play(live.current.view, bufferFor);
+        })
+        .catch(() => {
+          if (!cancel) setSampleStatus("");
+        });
+    }
+    if (unique.every((item) => banksRef.current.has(item))) setSampleStatus("");
+    return () => {
+      cancel = true;
+    };
+    // The loader only writes refs. rack() is a fresh closure each render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [boot, view.tracks]);
+
+  useEffect(() => {
     if (boot !== "ready" || !desktop) return;
     const timer = window.setTimeout(() => {
       void saveStored(
@@ -1026,6 +1061,8 @@ export default function StudioApp({ profile }: { profile: Profile }) {
               <strong>Arrangement</strong>
               <span className="pulse-tag">{selectedCount ? `${selectedCount} selected` : "No selection"}</span>
               <span className={snap ? "pulse-tag on" : "pulse-tag"}>{snap ? "Snap · Beat" : "Snap off"}</span>
+              {sampleStatus && <span className="pulse-tag on">{sampleStatus}</span>}
+              <button type="button" className="pulse-tool" onClick={() => setCreditsOpen(true)}>Credits</button>
               <button
                 type="button"
                 className={knobsOpen ? "pulse-fold on" : "pulse-fold"}
@@ -1131,9 +1168,24 @@ export default function StudioApp({ profile }: { profile: Profile }) {
         </div>
       )}
       {dialog === "export" && (
-        <ExportDialog project={view} bufferFor={bufferFor} onClose={() => setDialog(null)} />
+        <ExportDialog
+          project={view}
+          bufferFor={bufferFor}
+          bankFor={(id) => banksRef.current.get(id)}
+          prepare={async () => {
+            const ids = [...new Set(view.tracks.map((track) => track.instrument).filter((id): id is NonNullable<typeof id> => isSampledInstrument(id)))];
+            for (const id of ids) {
+              if (!banksRef.current.has(id)) banksRef.current.set(id, await loadSampleBank(engine().ctx, id));
+            }
+            const lookup = (key: string) => banksRef.current.get(key);
+            engineRef.current?.setSampleBanks(lookup);
+            rack().setBanks(banksRef.current);
+          }}
+          onClose={() => setDialog(null)}
+        />
       )}
       {dialog === "keys" && <ShortcutsDialog onClose={() => setDialog(null)} />}
+      {creditsOpen && <CreditsDialog onClose={() => setCreditsOpen(false)} />}
       {(() => {
         const clip = view.clips.find((item) => item.id === rollId && isMidiClip(item));
         return clip ? (
@@ -1146,5 +1198,30 @@ export default function StudioApp({ profile }: { profile: Profile }) {
         ) : null;
       })()}
     </div>
+  );
+}
+
+function CreditsDialog({ onClose }: { onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = ref.current;
+    dialog?.showModal();
+    return () => dialog?.close();
+  }, []);
+  return (
+    <dialog className="pulse-dialog" ref={ref} aria-labelledby="pulse-credits-title" onCancel={onClose}>
+      <div className="pulse-credits-body">
+      <h2 id="pulse-credits-title">Sound credits</h2>
+      <p>Sampled instruments are stored with Pulse Studio. The synth sounds are generated in the browser.</p>
+      <ul className="pulse-credits">
+        {SAMPLE_CREDITS.map((item) => (
+          <li key={item.id}>
+            <b>{item.label}</b> — {item.source}. {item.license}. {item.credit}
+          </li>
+        ))}
+      </ul>
+      <button type="button" onClick={onClose}>Close</button>
+      </div>
+    </dialog>
   );
 }

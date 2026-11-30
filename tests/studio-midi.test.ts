@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   applyProgram,
+  volumeGain,
   armForRecord,
   assignMidi,
   catchKnob,
@@ -16,7 +17,7 @@ import {
   type Track,
 } from "../src/mini-apps/studio/model";
 import { padCcSlot, parseMidi, preferMpk } from "../src/mini-apps/studio/midi";
-import { drumPiece, padSlot } from "../src/mini-apps/studio/instruments";
+import { drumPiece, padSlot, velocityGain } from "../src/mini-apps/studio/instruments";
 import { realizePerformance } from "../src/mini-apps/studio/notes";
 
 function note(partial: Partial<MidiNote> & Pick<MidiNote, "start" | "duration">): MidiNote {
@@ -88,6 +89,27 @@ describe("pulse studio midi", () => {
     expect(sanitizeProject(chosen).tracks.find((track) => track.id === "d")?.instrument).toBe("drums");
   });
 
+  it("repairs a saved mix whose Drums track lost its kit", () => {
+    const bare = (id: string, name: string, instrument?: unknown) => ({ id, name, color: "#fff", mute: false, solo: false, volume: 0.8, pan: 0, instrument });
+    const repaired = sanitizeProject({
+      name: "Untitled mix",
+      bpm: 124,
+      instrumentsReady: true,
+      tracks: [bare("v", "Vocals"), bare("d", "Drums", null), bare("b", "Bass", "nope"), bare("s", "Synth Lead")],
+      clips: [],
+    } as unknown as Project);
+    expect(repaired.tracks.map((track) => track.instrument)).toEqual([null, "drums", "bass", "lead"]);
+    expect(repaired.soundRevision).toBe(2);
+    const chosen = setTrack(repaired, "b", { instrument: null });
+    expect(sanitizeProject(chosen).tracks.find((track) => track.id === "b")?.instrument).toBeNull();
+  });
+
+  it("keeps soft pad hits and the default fader audible", () => {
+    expect(volumeGain(0.8)).toBeCloseTo(1, 5);
+    expect(velocityGain(0.15)).toBeGreaterThan(0.55);
+    expect(velocityGain(1)).toBeLessThanOrEqual(1.15);
+  });
+
   it("does not let a knob at zero mute a track until it crosses the fader", () => {
     const first = catchKnob(undefined, 0.8, 0);
     expect(first.apply).toBe(false);
@@ -95,7 +117,7 @@ describe("pulse studio midi", () => {
     expect(mid.apply).toBe(false);
     const crossed = catchKnob(mid.state, 0.8, 0.9);
     expect(crossed.apply).toBe(true);
-    expect(knobReadout("Drums", "volume", 0.5)).toBe("Drums volume -12.0 dB");
+    expect(knobReadout("Drums", "volume", 0.8)).toBe("Drums volume 0.0 dB");
   });
 
   it("keeps the drum kit when a pad sends program change", () => {

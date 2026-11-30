@@ -4,18 +4,21 @@ const PAD_NAMES = ["Kick", "Snare", "Hat", "Open", "Tom", "Clap", "Ride", "Tom"]
 
 export default function InstrumentStrip({
   track,
+  padsTrack,
   learning,
   onLearn,
   onPadFile,
   onClearPad,
 }: {
   track: Track | null;
+  padsTrack: Track | null;
   learning: MidiTarget | null;
   onLearn: (target: MidiTarget) => void;
   onPadFile: (index: number, file: File) => void;
   onClearPad: (index: number) => void;
 }) {
-  if (!track) return null;
+  const pads = padsTrack ?? track;
+  if (!track || !pads) return null;
   return (
     <section className="pulse-inst" aria-label="Instrument">
       <div className="pulse-learn-row">
@@ -31,12 +34,12 @@ export default function InstrumentStrip({
           </button>
         ))}
       </div>
-      {track.instrument && (
+      {pads.instrument && (
         <div className="pulse-pads" aria-label="MPK pads">
           {PAD_NAMES.map((name, index) => (
             <label
               key={index}
-              className={track.pads[index] ? "pulse-pad loaded" : "pulse-pad"}
+              className={pads.pads[index] ? "pulse-pad loaded" : "pulse-pad"}
               onDragOver={(event) => {
                 if (event.dataTransfer.types.includes("Files")) event.preventDefault();
               }}
@@ -49,7 +52,7 @@ export default function InstrumentStrip({
             >
               <span>{index + 1}</span>
               {name}
-              <small>{track.pads[index] ? "Sample" : track.instrument === "drums" ? "Kit" : "Empty"}</small>
+              <small>{pads.pads[index] ? "Sample" : pads.instrument === "drums" ? "Kit" : "Empty"}</small>
               <input
                 type="file"
                 accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac"
@@ -60,7 +63,7 @@ export default function InstrumentStrip({
                   if (file) onPadFile(index, file);
                 }}
               />
-              {track.pads[index] && (
+              {pads.pads[index] && (
                 <button type="button" aria-label={`Clear pad ${index + 1}`} onClick={(event) => { event.preventDefault(); onClearPad(index); }}>
                   ×
                 </button>

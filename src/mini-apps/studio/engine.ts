@@ -1,5 +1,5 @@
 import { volumeGain, type Project } from "./model";
-import { equalPowerPan, makeSoftClip, scheduleMix, type ScheduledMix } from "./mix";
+import { equalPowerPan, scheduleMix, wireMaster, type ScheduledMix } from "./mix";
 
 export interface Levels {
   peak: number;
@@ -35,13 +35,10 @@ export class MixEngine {
     const ctx = new AudioContext({ latencyHint: "interactive" });
     this.ctx = ctx;
     this.master = ctx.createGain();
-    this.master.gain.value = 0.9;
-    const clipper = makeSoftClip(ctx);
     this.analyser = ctx.createAnalyser();
     this.analyser.fftSize = 1024;
     this.analyser.smoothingTimeConstant = 0.75;
-    this.master.connect(clipper);
-    clipper.connect(this.analyser);
+    wireMaster(ctx, this.master, this.analyser);
     this.analyser.connect(ctx.destination);
     this.timeData = new Uint8Array(new ArrayBuffer(this.analyser.fftSize));
   }

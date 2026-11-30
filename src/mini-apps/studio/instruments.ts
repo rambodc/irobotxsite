@@ -79,8 +79,10 @@ export function padSlot(pitch: number): number | null {
   return (pitch - 36) % 8;
 }
 
-function gainOf(velocity: number): number {
-  return Math.min(0.9, Math.max(0.04, velocity)) * 0.7;
+/** Soft pad hits stay audible. Full velocity is hot; the master limiter holds the peak. */
+export function velocityGain(velocity: number): number {
+  const value = Math.min(1, Math.max(0, velocity));
+  return Math.min(1.15, 0.42 + 0.78 * Math.pow(value, 0.4));
 }
 
 /** Start a voice. When `heldFor` is set, the release is scheduled up front (export and clip playback). */
@@ -97,7 +99,7 @@ export function startVoice(
 ): Voice {
   const output = ctx.createGain();
   output.connect(destination);
-  const level = gainOf(velocity);
+  const level = velocityGain(velocity);
   const attack = 0.004 + params.attack * 0.45;
   const release = 0.04 + params.release * 1.1;
   const begun = Math.max(when, ctx.currentTime);
@@ -254,7 +256,8 @@ function voiceDrum(
   } else {
     osc.type = "triangle";
     osc.frequency.setValueAtTime(piece === "snare" ? 190 : 240, when);
-    amp.gain.setValueAtTime(piece === "clap" ? 0.4 : 0.2, when);
+    const body = piece === "snare" ? 0.75 : piece === "clap" ? 0.7 : 0.55;
+    amp.gain.setValueAtTime(body, when);
     amp.gain.exponentialRampToValueAtTime(0.0001, when + 0.12);
   }
   osc.start(when);
@@ -265,8 +268,11 @@ function voiceDrum(
     source.buffer = noise(ctx);
     filter.type = piece === "hat" || piece === "openhat" || piece === "cymbal" ? "highpass" : "bandpass";
     filter.frequency.value = piece === "cymbal" ? 5000 : piece === "hat" || piece === "openhat" ? 7000 : 1800;
+    const louder = ctx.createGain();
+    louder.gain.value = piece === "hat" ? 0.62 : piece === "snare" ? 0.9 : piece === "clap" ? 0.82 : 0.7;
     source.connect(filter);
-    filter.connect(output);
+    filter.connect(louder);
+    louder.connect(output);
     source.start(when);
     sources.push(source);
     const length = piece === "openhat" || piece === "cymbal" ? 0.35 : piece === "hat" ? 0.05 : 0.18;

@@ -191,13 +191,36 @@ export async function renderMix(
   const end = Math.max(0.25, projectEnd(project) + 0.02);
   const offline = new OfflineAudioContext(2, Math.ceil(end * sampleRate), sampleRate);
   const master = offline.createGain();
-  master.gain.value = 0.9;
-  master.connect(offline.destination);
+  wireMaster(offline, master, offline.destination);
   scheduleMix(offline, master, project, bufferFor, 0, end, 0);
   onProgress?.(0.08);
   const rendered = await offline.startRendering();
   onProgress?.(1);
   return rendered;
+}
+
+export function makeLimiter(ctx: BaseAudioContext): DynamicsCompressorNode {
+  const limiter = ctx.createDynamicsCompressor();
+  limiter.threshold.value = -8;
+  limiter.knee.value = 6;
+  limiter.ratio.value = 12;
+  limiter.attack.value = 0.003;
+  limiter.release.value = 0.12;
+  return limiter;
+}
+
+/** Master gain, then a limiter and makeup so the mix is loud without crossing full scale. */
+export function wireMaster(ctx: BaseAudioContext, master: GainNode, destination: AudioNode): AudioNode {
+  master.gain.value = 1;
+  const limiter = makeLimiter(ctx);
+  const makeup = ctx.createGain();
+  makeup.gain.value = 1.45;
+  const clip = makeSoftClip(ctx);
+  master.connect(limiter);
+  limiter.connect(makeup);
+  makeup.connect(clip);
+  clip.connect(destination);
+  return clip;
 }
 
 export { makeSoftClip };

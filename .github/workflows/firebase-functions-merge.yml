@@ -24,20 +24,14 @@ jobs:
           workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
           service_account: ${{ secrets.GCP_SERVICE_ACCOUNT_EMAIL }}
       - run: npm install --global firebase-tools@14.15.2
-      - name: Sync Gemini API key into Secret Manager
-        env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-        run: |
-          set -o pipefail
-          if [ -z "$GEMINI_API_KEY" ]; then
-            echo "GEMINI_API_KEY secret is missing" >&2
-            exit 1
-          fi
-          printf '%s' "$GEMINI_API_KEY" | firebase functions:secrets:set GEMINI_API_KEY --data-file=- --project irobotxsite --non-interactive
       - name: Deploy affected functions
         env:
           FUNCTION_TARGETS: ${{ inputs.targets || 'functions' }}
         run: firebase deploy --only "$FUNCTION_TARGETS" --project irobotxsite --non-interactive
+      - name: Attach the Gemini API key to generateStudioClip
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: bash scripts/wire-gemini-key.sh
       - name: Record successful functions deployment
         env:
           GH_TOKEN: ${{ github.token }}

@@ -19,7 +19,6 @@ initializeApp();
 const db = getFirestore(),
   auth = getAuth();
 const resendApiKey = defineSecret("RESEND_API_KEY");
-const geminiApiKey = defineSecret("GEMINI_API_KEY");
 const base = {
   // Emulator integration tests remain isolated from Google's attestation service.
   enforceAppCheck: process.env.FUNCTIONS_EMULATOR !== "true",
@@ -39,7 +38,6 @@ const base = {
 const mailBase = { ...base, secrets: [resendApiKey] };
 const studioBase = {
   ...base,
-  secrets: [geminiApiKey],
   timeoutSeconds: 180,
   memory: "512MiB",
   concurrency: 2,
@@ -426,7 +424,6 @@ export const generateStudioClip = createGenerateStudioClip({
   HttpsError,
   current,
   db,
-  secret: geminiApiKey,
   options: studioBase,
   FieldValue,
 });

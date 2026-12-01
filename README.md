@@ -62,13 +62,13 @@ The former Gmail SMTP path was removed. The legacy `SMTP_CONFIG` secret is no lo
 
 ## Pulse Studio music clips
 
-Pulse Studio (`/portal/studio`) generates a 30-second clip with Google Lyria (`lyria-3-clip-preview`) through the Gemini Interactions API (`generativelanguage.googleapis.com/v1beta/interactions`, `store: false`). `generateStudioClip` is the only caller. It requires a signed-in portal user, with the same ID-token and profile checks as the other callables, and reads `GEMINI_API_KEY` with `defineSecret`. The key never reaches the browser and is not written to logs.
+Pulse Studio (`/portal/studio`) generates a 30-second clip with Google Lyria (`lyria-3-clip-preview`) through the Gemini Interactions API (`generativelanguage.googleapis.com/v1beta/interactions`, `store: false`). `generateStudioClip` is the only caller. It requires a signed-in portal user, with the same ID-token and profile checks as the other callables. The key never reaches the browser and is not written to logs.
 
 The cap is 50 generations per signed-in user per UTC day, on `studioGenerations/{uid}` (`day` and `count`). A safety-blocked prompt uses one of those 50. A network or service failure is refunded, so an outage does not spend the day's allowance. When the cap is reached the function returns: "You've used today's 50 music generations. The limit resets at midnight UTC."
 
 The function stores the audio at `users/{uid}/studio/{id}.mp3`. The arrangement trims it to a whole number of bars at the project tempo and joins the loop point with a short crossfade, or a nearby zero crossing when the boundary is already quiet. The clip is a normal audio clip. The project keeps the storage path so a later reload can fetch it again. Generated clips carry Google's SynthID watermark, and the sound-credits dialog includes "Generated with Google Lyria".
 
-On each functions deploy, the workflow copies the `GEMINI_API_KEY` GitHub secret into Secret Manager (`firebase functions:secrets:set`, stdin only, never echoed) before deploying. A full functions deploy also requests one short instrumental clip and checks that ffprobe can read about 30 seconds of audio.
+`github-deploy` cannot create Secret Manager secrets. After functions deploy, the workflow asks `irobotx-agent` (which has `roles/secretmanager.admin`) to store `GEMINI_API_KEY` and mount that secret on `generateStudioClip`. If that impersonation is not allowed, the same GitHub secret is set as the function's environment variable instead. The value is never echoed. A full functions deploy also requests one short instrumental clip and checks that ffprobe can read about 30 seconds of audio.
 
 ## Deployment
 

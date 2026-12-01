@@ -57,11 +57,17 @@ async function api(access, url, method = "GET", body) {
       data = null;
     }
   }
-  if (!response.ok && response.status !== 404) {
+  if (!response.ok && response.status !== 404 && response.status !== 403) {
     const status = data?.error?.status || response.status;
     throw new Error(`${method} ${url.split("?")[0]} failed (${status})`);
   }
   return { status: response.status, data };
+}
+
+function outcome(status) {
+  if (status === 404) return "absent";
+  if (status === 403) return "blocked";
+  return "deleted";
 }
 
 async function removeFunctions(access, report) {
@@ -73,18 +79,27 @@ async function removeFunctions(access, report) {
       continue;
     }
     const removed = await api(access, base, "DELETE");
-    const op = removed.data?.name;
-    if (op) {
+    if (removed.status === 403 || removed.status === 404) {
+      report.functions.push({ name, result: outcome(removed.status) });
+      continue;
+    }
+    const operation = removed.data?.name;
+    let failed = false;
+    if (operation) {
       for (let attempt = 0; attempt < 30; attempt++) {
-        const done = await api(access, `https://cloudfunctions.googleapis.com/v2/${op}`);
+        const done = await api(access, `https://cloudfunctions.googleapis.com/v2/${operation}`);
         if (done.data?.done) {
-          if (done.data.error) throw new Error(`Deleting ${name} failed (${done.data.error.status || "error"})`);
+          if (done.data.error) {
+            report.functions.push({ name, result: done.data.error.status || "error" });
+            failed = true;
+          }
           break;
         }
         await new Promise((resolve) => setTimeout(resolve, 2000));
       }
     }
-    report.functions.push({ name, result: "deleted" });
+    if (failed) continue;
+    if (!report.functions.some((item) => item.name === name)) report.functions.push({ name, result: "deleted" });
   }
 }
 
@@ -102,8 +117,16 @@ async function removeSecrets(access, report) {
     page = listed.data?.nextPageToken || "";
   } while (page);
   for (const name of found) {
-    await api(access, `https://secretmanager.googleapis.com/v1/${name}`, "DELETE");
-    report.secrets.push(name.split("/").pop());
+    const label = name.split("/").pop();
+    const versions = await api(access, `https://secretmanager.googleapis.com/v1/${name}/versions?pageSize=20`);
+    if (versions.status !== 403) {
+      for (const version of versions.data?.versions || []) {
+        if (version.state === "DESTROYED") continue;
+        await api(access, `https://secretmanager.googleapis.com/v1/${version.name}:destroy`, "POST", {});
+      }
+    }
+    const removed = await api(access, `https://secretmanager.googleapis.com/v1/${name}`, "DELETE");
+    report.secrets.push({ name: label, result: outcome(removed.status) });
   }
 }
 
@@ -119,27 +142,32 @@ async function listCollections(access, parent) {
 
 async function deleteDocument(access, name) {
   for (const id of await listCollections(access, name)) {
-    await deleteCollection(access, `${name}/${id}`);
+    const nested = await deleteCollection(access, `${name}/${id}`);
+    if (nested.blocked) return { blocked: true };
   }
-  await api(access, `https://firestore.googleapis.com/v1/${name}`, "DELETE");
+  const removed = await api(access, `https://firestore.googleapis.com/v1/${name}`, "DELETE");
+  return { blocked: removed.status === 403 };
 }
 
 async function deleteCollection(access, path) {
   let removed = 0;
   let page = "";
+  let blocked = false;
   do {
     const url = new URL(`https://firestore.googleapis.com/v1/${path}`);
     url.searchParams.set("pageSize", "100");
     if (page) url.searchParams.set("pageToken", page);
     const listed = await api(access, url);
+    if (listed.status === 403) return { removed, blocked: true };
     const documents = listed.data?.documents || [];
     for (const document of documents) {
-      await deleteDocument(access, document.name);
+      const result = await deleteDocument(access, document.name);
+      if (result.blocked) return { removed, blocked: true };
       removed += 1;
     }
     page = listed.data?.nextPageToken || "";
   } while (page);
-  return removed;
+  return { removed, blocked };
 }
 
 async function removeFirestore(access, report) {
@@ -153,8 +181,12 @@ async function removeFirestore(access, report) {
   }
   const ids = [...new Set([...known, ...discovered])].filter(isQbChemCollection).sort();
   for (const id of ids) {
-    const count = await deleteCollection(access, `${root}/${id}`);
-    report.firestore.push({ collection: id, documents: count });
+    const result = await deleteCollection(access, `${root}/${id}`);
+    report.firestore.push({
+      collection: id,
+      documents: result.removed,
+      result: result.blocked ? "blocked" : "cleared",
+    });
   }
 }
 
@@ -200,6 +232,9 @@ async function main() {
   await removeStorage(access, report);
   await removeChannels(access, report);
   console.log(JSON.stringify(report, null, 2));
+  const blockedFunctions = report.functions.filter((item) => item.result === "blocked" || item.result === "PERMISSION_DENIED");
+  const blockedData = report.firestore.filter((item) => item.result === "blocked");
+  if (blockedFunctions.length || blockedData.length) process.exitCode = 1;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

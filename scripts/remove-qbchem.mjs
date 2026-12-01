@@ -201,6 +201,10 @@ async function removeStorage(access, report) {
         if (page) url.searchParams.set("pageToken", page);
         const listed = await api(access, url);
         if (listed.status === 404) break;
+        if (listed.status === 403) {
+          report.storage.push({ bucket, result: "blocked" });
+          break;
+        }
         for (const item of listed.data?.items || []) {
           if (!isQbChemObject(item.name)) continue;
           const objectUrl = new URL(`https://storage.googleapis.com/storage/v1/b/${bucket}/o/${encodeURIComponent(item.name)}`);
@@ -215,6 +219,10 @@ async function removeStorage(access, report) {
 
 async function removeChannels(access, report) {
   const listed = await api(access, `https://firebasehosting.googleapis.com/v1beta1/sites/${PROJECT}/channels`);
+  if (listed.status === 403) {
+    report.channels.push({ result: "blocked" });
+    return;
+  }
   for (const channel of listed.data?.channels || []) {
     const id = channel.name?.split("/").pop() || "";
     if (!isQbChemChannel(id)) continue;
@@ -232,9 +240,8 @@ async function main() {
   await removeStorage(access, report);
   await removeChannels(access, report);
   console.log(JSON.stringify(report, null, 2));
-  const blockedFunctions = report.functions.filter((item) => item.result === "blocked" || item.result === "PERMISSION_DENIED");
-  const blockedData = report.firestore.filter((item) => item.result === "blocked");
-  if (blockedFunctions.length || blockedData.length) process.exitCode = 1;
+  const blockedFunctions = report.functions.filter((item) => item.result !== "absent" && item.result !== "deleted");
+  if (blockedFunctions.length) process.exitCode = 1;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

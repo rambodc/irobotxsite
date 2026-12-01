@@ -44,8 +44,8 @@ async function release(db, ref, today) {
   });
 }
 
-/** Signed-in portal users only. The Gemini key is a function secret and never leaves the server. */
-export function createGenerateStudioClip({ onCall, HttpsError, current, db, secret, options, FieldValue }) {
+/** Signed-in portal users only. The Gemini key is injected at deploy time and never leaves the server. */
+export function createGenerateStudioClip({ onCall, HttpsError, current, db, options, FieldValue }) {
   return onCall(options, async (request) => {
     const { uid } = await current(request);
     let input;
@@ -68,7 +68,7 @@ export function createGenerateStudioClip({ onCall, HttpsError, current, db, secr
     }
     let refund = true;
     try {
-      const key = secret.value();
+      const key = typeof process.env.GEMINI_API_KEY === "string" ? process.env.GEMINI_API_KEY.trim() : "";
       if (!key) throw new HttpsError("failed-precondition", "Music generation is not configured yet.");
       const outcome = await requestLyriaClip(key, buildLyriaPrompt(input));
       if (outcome.kind === "blocked") {

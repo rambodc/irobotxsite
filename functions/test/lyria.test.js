@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   DAILY_GENERATION_CAP,
+  LYRIA_SMOKE_PROMPTS,
   audioFromInteraction,
   buildLyriaBody,
   buildLyriaPrompt,
@@ -33,6 +34,14 @@ test("clip requests keep a bounded prompt, the project tempo, and a known key", 
   assert.equal(readClipRequest({ prompt: "warm rhodes chords", bpm: 10, key: "not a key" }).key, null);
   assert.equal(readClipRequest({ prompt: "warm rhodes chords", bpm: 10 }).bpm, 40);
   assert.equal(readClipRequest({ prompt: "warm rhodes chords", bpm: 900 }).bpm, 300);
+});
+
+test("the deploy check has a few plain instrumental prompts", () => {
+  assert.ok(LYRIA_SMOKE_PROMPTS.length >= 3);
+  for (const prompt of LYRIA_SMOKE_PROMPTS) {
+    assert.match(prompt, /[A-Za-z]/);
+    assert.doesNotMatch(prompt, /vocal|lyric|sing/i);
+  }
 });
 
 test("the Lyria prompt carries tempo, key, and the vocal choice", () => {

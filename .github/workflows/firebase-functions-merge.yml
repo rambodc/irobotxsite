@@ -24,10 +24,13 @@ jobs:
           workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
           service_account: ${{ secrets.GCP_SERVICE_ACCOUNT_EMAIL }}
       - run: npm install --global firebase-tools@14.15.2
-      - name: Deploy affected functions
+      - name: Deploy source functions
         env:
           FUNCTION_TARGETS: ${{ inputs.targets || 'functions' }}
-        run: firebase deploy --only "$FUNCTION_TARGETS" --project irobotxsite --non-interactive
+        run: |
+          # A codebase-wide functions deploy would delete qbChemApi and qbChemOAuthCallback.
+          TARGETS=$(node scripts/source-functions.mjs "$FUNCTION_TARGETS")
+          firebase deploy --only "$TARGETS" --project irobotxsite --non-interactive
       - name: Attach the Gemini API key to generateStudioClip
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}

@@ -4,6 +4,7 @@ import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { defineSecret } from "firebase-functions/params";
 import { createGenerateStudioClip } from "./studio/generate.js";
+import { retireQbChem } from "./retire-qbchem.js";
 import { createHash, randomBytes } from "node:crypto";
 import {
   email,
@@ -418,6 +419,8 @@ export const submitContact = endpoint(mailBase, async (request) => {
     return { delivery: "failed", id };
   }
 });
+
+export { retireQbChem };
 
 export const generateStudioClip = createGenerateStudioClip({
   onCall,

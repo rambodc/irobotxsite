@@ -24,6 +24,16 @@ jobs:
           workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
           service_account: ${{ secrets.GCP_SERVICE_ACCOUNT_EMAIL }}
       - run: npm install --global firebase-tools@14.15.2
+      - name: Sync Gemini API key into Secret Manager
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          set -o pipefail
+          if [ -z "$GEMINI_API_KEY" ]; then
+            echo "GEMINI_API_KEY secret is missing" >&2
+            exit 1
+          fi
+          printf '%s' "$GEMINI_API_KEY" | firebase functions:secrets:set GEMINI_API_KEY --data-file=- --project irobotxsite --non-interactive
       - name: Deploy affected functions
         env:
           FUNCTION_TARGETS: ${{ inputs.targets || 'functions' }}
@@ -32,3 +42,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/record-deployment.mjs functions
+      - name: Confirm Lyria returns a playable clip
+        if: ${{ (inputs.targets || 'functions') == 'functions' || contains(inputs.targets, 'generateStudioClip') }}
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ffmpeg
+          node scripts/lyria-smoke.mjs

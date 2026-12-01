@@ -3,6 +3,7 @@ import { getAuth } from "firebase-admin/auth";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { defineSecret } from "firebase-functions/params";
+import { createGenerateStudioClip } from "./studio/generate.js";
 import { createHash, randomBytes } from "node:crypto";
 import {
   email,
@@ -18,6 +19,7 @@ initializeApp();
 const db = getFirestore(),
   auth = getAuth();
 const resendApiKey = defineSecret("RESEND_API_KEY");
+const geminiApiKey = defineSecret("GEMINI_API_KEY");
 const base = {
   // Emulator integration tests remain isolated from Google's attestation service.
   enforceAppCheck: process.env.FUNCTIONS_EMULATOR !== "true",
@@ -35,6 +37,13 @@ const base = {
   ],
 };
 const mailBase = { ...base, secrets: [resendApiKey] };
+const studioBase = {
+  ...base,
+  secrets: [geminiApiKey],
+  timeoutSeconds: 180,
+  memory: "512MiB",
+  concurrency: 2,
+};
 const hash = (v) => createHash("sha256").update(v).digest("hex");
 const now = () => FieldValue.serverTimestamp();
 function endpoint(options, fn) {
@@ -410,6 +419,16 @@ export const submitContact = endpoint(mailBase, async (request) => {
     await ref.update({ delivery: "failed" });
     return { delivery: "failed", id };
   }
+});
+
+export const generateStudioClip = createGenerateStudioClip({
+  onCall,
+  HttpsError,
+  current,
+  db,
+  secret: geminiApiKey,
+  options: studioBase,
+  FieldValue,
 });
 
 import { createMainnetHandlers } from './mainnet/service.js';

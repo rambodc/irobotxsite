@@ -1,2 +1,14 @@
 rules_version = '2';
-service firebase.storage { match /b/{bucket}/o { match /{allPaths=**} { allow read, write: if false; } } }
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /users/{uid}/studio/{file} {
+      allow read: if request.auth != null
+        && request.auth.uid == uid
+        && file.matches('^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.(mp3|wav)$');
+      allow write: if false;
+    }
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

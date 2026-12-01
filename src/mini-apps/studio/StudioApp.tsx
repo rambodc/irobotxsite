@@ -8,6 +8,7 @@ import {
   Plus,
   Redo2,
   Scissors,
+  Sparkles,
   Trash2,
   Undo2,
 } from "lucide-react";
@@ -25,6 +26,7 @@ import {
   beatLength,
   catchKnob,
   historyReducer,
+  inferMusicalKey,
   keyTracks,
   knobReadout,
   initialHistory,
@@ -51,11 +53,15 @@ import {
   type Project,
   type Track,
 } from "./model";
-import { decodeFile, decodeStored, isAudioFile, type Asset } from "./assets";
+import { assetFromBuffer, decodeFile, decodeStored, isAudioFile, type Asset } from "./assets";
+import { encodeWav } from "./encode";
 import { MixEngine } from "./engine";
 import { eventPlayhead, MidiHub, PAD_CHANNEL, padCcSlot, type MidiMessage, type MidiStatus } from "./midi";
 import { padSlot } from "./instruments";
-import { isSampledInstrument, loadSampleBank, SAMPLE_CREDITS, type SampleBank } from "./sampleBank";
+import { isSampledInstrument, loadSampleBank, LYRIA_CREDIT, SAMPLE_CREDITS, type SampleBank } from "./sampleBank";
+import { bufferFromChannels, channelsOf, loopToBars } from "./loop";
+import { clipTitle, decodeBase64, downloadStudioAudio, isOwnedStudioPath, requestStudioClip, studioErrorMessage } from "./lyria";
+import GeneratePanel from "./GeneratePanel";
 import { realizePerformance, type OpenNote } from "./notes";
 import { InstrumentRack } from "./rack";
 import { clearStored, loadStored, saveStored } from "./store";
@@ -126,6 +132,13 @@ export default function StudioApp({ profile }: { profile: Profile }) {
   const [knobsOpen, setKnobsOpen] = useState(() => readNumber("pulse-studio-knobs", 0, 0, 1) === 1);
   const [sampleStatus, setSampleStatus] = useState("");
   const [creditsOpen, setCreditsOpen] = useState(false);
+  const [generateOpen, setGenerateOpen] = useState(false);
+  const [generatePrompt, setGeneratePrompt] = useState("");
+  const [generateVocals, setGenerateVocals] = useState(false);
+  const [generateLyrics, setGenerateLyrics] = useState("");
+  const [generating, setGenerating] = useState(false);
+  const [generateStatus, setGenerateStatus] = useState("");
+  const [generateError, setGenerateError] = useState("");
   const [pxPerSec, setPxPerSec] = useState(() => readNumber("pulse-studio-zoom", 88, 18, 360));
   const [playing, setPlaying] = useState(false);
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -172,7 +185,7 @@ export default function StudioApp({ profile }: { profile: Profile }) {
   const view = draft ?? history.present;
   const assetMap = useMemo(() => new Map(assets.map((asset) => [asset.id, asset])), [assets]);
   const assetMapRef = useRef(assetMap);
-  const live = useRef({ view, selection, snap, pxPerSec, dialog, desktop, boot });
+  const live = useRef({ view, selection, snap, pxPerSec, dialog, desktop, boot, activeId });
   const readPlayhead = useCallback(() => engineRef.current?.getPlayhead() ?? 0, []);
   const readLevels = useCallback(() => engineRef.current?.getLevels() ?? { peak: 0, rms: 0 }, []);
   const playback = useRef({
@@ -640,7 +653,7 @@ export default function StudioApp({ profile }: { profile: Profile }) {
 
   useLayoutEffect(() => {
     assetMapRef.current = assetMap;
-    live.current = { view, selection, snap, pxPerSec, dialog, desktop, boot };
+    live.current = { view, selection, snap, pxPerSec, dialog, desktop, boot, activeId };
     playback.current.playing = playing;
     playback.current.pxPerSec = pxPerSec;
     playback.current.getPlayhead = readPlayhead;
@@ -704,6 +717,27 @@ export default function StudioApp({ profile }: { profile: Profile }) {
         if (cancel) return;
         const ids = new Set(decoded.map((asset) => asset.id));
         const project = sanitizeProject(stored.project);
+        for (const cloud of project.cloudAssets) {
+          if (cancel || ids.has(cloud.id) || !project.clips.some((clip) => clip.assetId === cloud.id)) continue;
+          if (!isOwnedStudioPath(profile.uid, cloud.storagePath)) continue;
+          try {
+            const data = await downloadStudioAudio(cloud.storagePath);
+            const decodedBuffer = await ctx.decodeAudioData(data.slice(0));
+            if (cloud.type === "audio/wav") {
+              decoded.push(assetFromBuffer(cloud.id, cloud.name, "audio/wav", decodedBuffer, data));
+            } else {
+              const looped = loopToBars(channelsOf(decodedBuffer), decodedBuffer.sampleRate, cloud.loopBpm);
+              if (!looped.channels[0]?.length) continue;
+              const buffer = bufferFromChannels(ctx, looped.channels, looped.sampleRate);
+              const wav = await encodeWav(looped.channels, looped.sampleRate).arrayBuffer();
+              decoded.push(assetFromBuffer(cloud.id, cloud.name, "audio/wav", buffer, wav));
+            }
+            ids.add(cloud.id);
+          } catch {
+            /* Leave the clip out when Storage cannot be read. */
+          }
+        }
+        if (cancel) return;
         project.clips = project.clips.filter((clip) => isMidiClip(clip) || ids.has(clip.assetId));
         dispatch({ past: [], present: project, future: [] });
         const kit = project.tracks.find((track) => track.instrument === "drums") ?? project.tracks.find((track) => track.instrument);
@@ -721,7 +755,7 @@ export default function StudioApp({ profile }: { profile: Profile }) {
     return () => {
       cancel = true;
     };
-  }, [desktop]);
+  }, [desktop, profile.uid]);
 
   useEffect(() => {
     if (boot !== "ready") return;
@@ -913,6 +947,69 @@ export default function StudioApp({ profile }: { profile: Profile }) {
     }
   }
 
+  async function generateClip() {
+    const prompt = generatePrompt.trim();
+    if (prompt.length < 3 || generating) return;
+    const source = live.current.view;
+    setGenerating(true);
+    setGenerateError("");
+    setGenerateStatus("Writing the clip…");
+    try {
+      const result = await requestStudioClip({
+        prompt,
+        vocals: generateVocals,
+        lyrics: generateVocals ? generateLyrics : "",
+        bpm: source.bpm,
+        key: inferMusicalKey(source),
+      });
+      setGenerateStatus("Fitting it to the bar…");
+      const ctx = engine().ctx;
+      const decodedBuffer = await ctx.decodeAudioData(decodeBase64(result.audioBase64).slice(0));
+      const looped = loopToBars(channelsOf(decodedBuffer), decodedBuffer.sampleRate, source.bpm);
+      if (!looped.channels[0]?.length) throw new Error("empty-clip");
+      const buffer = bufferFromChannels(ctx, looped.channels, looped.sampleRate);
+      const wav = await encodeWav(looped.channels, looped.sampleRate).arrayBuffer();
+      const name = clipTitle(prompt);
+      const asset = assetFromBuffer(result.assetId, name, "audio/wav", buffer, wav);
+      setAssets((current) => [...current.filter((item) => item.id !== asset.id), asset]);
+      const current = live.current.view;
+      const trackId = current.tracks.some((track) => track.id === live.current.activeId) ? live.current.activeId : null;
+      const placed = placeClips(
+        {
+          ...current,
+          cloudAssets: [
+            ...current.cloudAssets.filter((item) => item.id !== result.assetId),
+            {
+              id: result.assetId,
+              name,
+              type: result.contentType || "audio/mpeg",
+              storagePath: result.storagePath,
+              loopBpm: source.bpm,
+            },
+          ],
+        },
+        [{ assetId: asset.id, name, duration: buffer.duration }],
+        trackId,
+        snapTime(playhead(), current.bpm, live.current.snap),
+        trackId == null,
+      );
+      commit(placed.project, placed.ids);
+      const landed = placed.project.clips.find((clip) => clip.id === placed.ids[0]);
+      if (landed) setActiveId(landed.trackId);
+      setToast(looped.bars > 0 ? `Added a ${looped.bars}-bar clip.` : "Added the generated clip.");
+      setGenerateStatus("");
+    } catch (error) {
+      setGenerateStatus("");
+      setGenerateError(
+        error instanceof Error && error.message === "empty-clip"
+          ? "The clip came back empty. Try again."
+          : studioErrorMessage(error),
+      );
+    } finally {
+      setGenerating(false);
+    }
+  }
+
   async function newProject() {
     if (view.clips.length && !window.confirm("Start a new mix? The current project on this device will be cleared.")) return;
     engineRef.current?.stop();
@@ -1065,6 +1162,15 @@ export default function StudioApp({ profile }: { profile: Profile }) {
               <button type="button" className="pulse-tool" onClick={() => setCreditsOpen(true)}>Credits</button>
               <button
                 type="button"
+                className={generateOpen ? "pulse-tool on" : "pulse-tool"}
+                aria-expanded={generateOpen}
+                aria-controls="pulse-generate"
+                onClick={() => setGenerateOpen((open) => !open)}
+              >
+                <Sparkles size={13} /> Generate
+              </button>
+              <button
+                type="button"
                 className={knobsOpen ? "pulse-fold on" : "pulse-fold"}
                 aria-expanded={knobsOpen}
                 aria-controls="pulse-knobs"
@@ -1086,6 +1192,23 @@ export default function StudioApp({ profile }: { profile: Profile }) {
                 <button type="button" className="pulse-tool" aria-label="Redo" disabled={!history.future.length} onClick={redo}><Redo2 size={13} /></button>
               </div>
             </div>
+            {generateOpen && (
+              <GeneratePanel
+                prompt={generatePrompt}
+                vocals={generateVocals}
+                lyrics={generateLyrics}
+                bpm={view.bpm}
+                musicalKey={inferMusicalKey(view)}
+                trackName={view.tracks.find((track) => track.id === activeId)?.name ?? null}
+                busy={generating}
+                status={generateStatus}
+                error={generateError}
+                onPrompt={setGeneratePrompt}
+                onVocals={setGenerateVocals}
+                onLyrics={setGenerateLyrics}
+                onSubmit={() => void generateClip()}
+              />
+            )}
             {knobsOpen && <InstrumentStrip
               track={view.tracks.find((track) => track.id === activeId) ?? view.tracks.find((track) => track.instrument) ?? view.tracks[0] ?? null}
               padsTrack={padTrack(view)}
@@ -1219,6 +1342,9 @@ function CreditsDialog({ onClose }: { onClose: () => void }) {
             <b>{item.label}</b> — {item.source}. {item.license}. {item.credit}
           </li>
         ))}
+        <li>
+          <b>{LYRIA_CREDIT.label}</b> — {LYRIA_CREDIT.credit}
+        </li>
       </ul>
       <button type="button" onClick={onClose}>Close</button>
       </div>

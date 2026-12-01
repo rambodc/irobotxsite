@@ -9,6 +9,11 @@ export interface SampleCredit {
   credit: string;
 }
 
+export const LYRIA_CREDIT = {
+  label: "Generated clips",
+  credit: "Generated with Google Lyria. Clips include Google's SynthID watermark.",
+};
+
 export const SAMPLE_CREDITS: SampleCredit[] = [
   {
     id: "piano",

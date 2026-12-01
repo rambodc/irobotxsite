@@ -28,7 +28,7 @@ jobs:
         env:
           FUNCTION_TARGETS: ${{ inputs.targets || 'functions' }}
         run: |
-          # A codebase-wide functions deploy would delete qbChemApi and qbChemOAuthCallback.
+          # A codebase-wide functions target deletes every project function missing from source.
           TARGETS=$(node scripts/source-functions.mjs "$FUNCTION_TARGETS")
           firebase deploy --only "$TARGETS" --project irobotxsite --non-interactive
       - name: Attach the Gemini API key to generateStudioClip

@@ -30,6 +30,21 @@ jobs:
           HEAD_SHA: ${{ github.sha }}
           DEPLOY_SCOPE: ${{ inputs.scope || 'auto' }}
         run: node scripts/change-scope.mjs
+  retire-qbchem:
+    needs: changes
+    if: github.ref == 'refs/heads/production'
+    runs-on: ubuntu-latest
+    environment: Prod
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node --test tests/remove-qbchem.test.mjs
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT_EMAIL }}
+      - run: node scripts/remove-qbchem.mjs
   rules:
     needs: changes
     if: needs.changes.outputs.rules == 'true'

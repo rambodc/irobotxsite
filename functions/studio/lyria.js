@@ -6,6 +6,12 @@
 
 export const LYRIA_CLIP_MODEL = "lyria-3-clip-preview";
 export const LYRIA_URL = "https://generativelanguage.googleapis.com/v1beta/interactions";
+/** Plain instrumental prompts for the post-deploy clip check. The preview filter sometimes refuses one of them. */
+export const LYRIA_SMOKE_PROMPTS = [
+  "A short original drum machine loop with a soft shaker and a round synth bass.",
+  "Gentle electric piano chords with a quiet kick and hi-hat.",
+  "Soft acoustic guitar strumming over a simple bass line.",
+];
 /** Successful generations and safety-blocked prompts count. Upstream failures are refunded. */
 export const DAILY_GENERATION_CAP = 50;
 export const STUDIO_BUCKET = "irobotxsite.firebasestorage.app";

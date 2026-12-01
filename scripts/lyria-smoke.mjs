@@ -1,9 +1,9 @@
-/** One live Lyria clip call. Prints duration and codec only. Never prints the API key or audio. */
+/** Live Lyria clip check. Tries a few plain prompts because the preview filter sometimes refuses one. Prints duration and codec only. Never prints the API key or audio. */
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildLyriaPrompt, requestLyriaClip } from "../functions/studio/lyria.js";
+import { LYRIA_SMOKE_PROMPTS, buildLyriaPrompt, requestLyriaClip } from "../functions/studio/lyria.js";
 
 const key = process.env.GEMINI_API_KEY;
 if (!key) {
@@ -11,21 +11,24 @@ if (!key) {
   process.exit(1);
 }
 
-const prompt = buildLyriaPrompt({
-  prompt: "A short original drum machine loop with a soft shaker and a round synth bass.",
-  vocals: false,
-  lyrics: "",
-  bpm: 100,
-  key: null,
-});
-
-const outcome = await requestLyriaClip(key, prompt);
-if (outcome.kind === "blocked") {
-  console.error("Lyria blocked the smoke prompt");
-  process.exit(1);
+let outcome = null;
+for (let i = 0; i < LYRIA_SMOKE_PROMPTS.length; i += 1) {
+  if (i > 0) await new Promise((resolve) => setTimeout(resolve, 2000));
+  const prompt = buildLyriaPrompt({
+    prompt: LYRIA_SMOKE_PROMPTS[i],
+    vocals: false,
+    lyrics: "",
+    bpm: 100,
+    key: null,
+  });
+  outcome = await requestLyriaClip(key, prompt);
+  if (outcome.kind === "audio") break;
+  const status = outcome.status || 0;
+  console.error(`Lyria smoke attempt ${i + 1} returned ${outcome.kind} (HTTP ${status})`);
+  if (status === 401 || status === 403) process.exit(1);
 }
-if (outcome.kind !== "audio") {
-  console.error(`Lyria did not return audio (status ${outcome.status || 0})`);
+if (!outcome || outcome.kind !== "audio") {
+  console.error("Lyria did not return a playable clip");
   process.exit(1);
 }
 

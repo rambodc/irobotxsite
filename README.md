@@ -37,9 +37,9 @@ Invitations use Firebase password-reset action codes to let pre-created users ch
 
 ## Backend interfaces and data
 
-Callable Functions: `getProfile`, `updateProfile`, `listUsers`, `inviteUser`, `resendInvitation`, `updateUser`, `requestPasswordReset`, `submitContact`. Client contracts are in `src/api.ts`.
+Callable Functions: `getProfile`, `updateProfile`, `listUsers`, `inviteUser`, `resendInvitation`, `updateUser`, `requestPasswordReset`, `submitContact`, `generateStudioClip`. Client contracts for the account and contact calls are in `src/api.ts`. The studio call is in `src/mini-apps/studio/lyria.ts`.
 
-Firestore collections: `users` (profiles/status/role/apps/invitation status), `auditEvents` (admin access changes), `contactSubmissions` (contact details, message and delivery state), `rateLimits` (expiring abuse counters). Firestore browser reads and writes are denied, including for administrators; Functions apply authorization using the Admin SDK. No uploads or Storage access is used. Functions run in `us-central1`, zero minimum and two maximum instances each. Existing Firestore location is retained.
+Firestore collections: `users` (profiles/status/role/apps/invitation status), `auditEvents` (admin access changes), `contactSubmissions` (contact details, message and delivery state), `rateLimits` (expiring abuse counters), `studioGenerations` (per-user daily Lyria count). Firestore browser reads and writes are denied, including for administrators; Functions apply authorization using the Admin SDK. Storage is private except Pulse Studio clips at `users/{uid}/studio/{id}.mp3`, which only that signed-in user can read. Client writes are denied; the function writes with the Admin SDK. Functions run in `us-central1`, zero minimum and two maximum instances each. Existing Firestore location is retained.
 
 Contact delivery has explicit pending/sent/failed states and an idempotency key. Failed messages remain saved and may be retried with unchanged content. Email delivery cannot provide exactly-once guarantees if a process exits after sending but before recording success. Fixed sender/recipient prevent the form from becoming an arbitrary email relay. Honeypot, input limits and transactional per-IP limits reduce abuse. Password recovery returns the same response for known and unknown addresses.
 
@@ -60,11 +60,21 @@ and redeploy Functions to bind the new version. Delivery logs are in the Resend 
 
 The former Gmail SMTP path was removed. The legacy `SMTP_CONFIG` secret is no longer referenced and can be destroyed once the Resend path has been verified in production.
 
+## Pulse Studio music clips
+
+Pulse Studio (`/portal/studio`) generates a 30-second clip with Google Lyria (`lyria-3-clip-preview`) through the Gemini Interactions API (`generativelanguage.googleapis.com/v1beta/interactions`, `store: false`). `generateStudioClip` is the only caller. It requires a signed-in portal user, with the same ID-token and profile checks as the other callables, and reads `GEMINI_API_KEY` with `defineSecret`. The key never reaches the browser and is not written to logs.
+
+The cap is 50 generations per signed-in user per UTC day, on `studioGenerations/{uid}` (`day` and `count`). A safety-blocked prompt uses one of those 50. A network or service failure is refunded, so an outage does not spend the day's allowance. When the cap is reached the function returns: "You've used today's 50 music generations. The limit resets at midnight UTC."
+
+The function stores the audio at `users/{uid}/studio/{id}.mp3`. The arrangement trims it to a whole number of bars at the project tempo and joins the loop point with a short crossfade, or a nearby zero crossing when the boundary is already quiet. The clip is a normal audio clip. The project keeps the storage path so a later reload can fetch it again. Generated clips carry Google's SynthID watermark, and the sound-credits dialog includes "Generated with Google Lyria".
+
+On each functions deploy, the workflow copies the `GEMINI_API_KEY` GitHub secret into Secret Manager (`firebase functions:secrets:set`, stdin only, never echoed) before deploying. A full functions deploy also requests one short instrumental clip and checks that ffprobe can read about 30 seconds of audio.
+
 ## Deployment
 
 Production is the only deployment target. Work directly on `production` and push to release; `main` does not deploy and is no longer part of the release process. Automatic PR tests, test gates, and preview releases are disabled at the owner's request. Existing test commands remain available for explicit diagnostic work. Force pushes and branch deletion remain blocked.
 
-On a push to `production`, `production.yml` compares the previous and new production commits and deploys only affected components. Frontend code, public assets and frontend build configuration select Hosting; `functions/` selects Functions; Firestore rules/indexes select Rules. Shared Firebase configuration selects all three. Documentation or workflow-only edits do not redeploy application components. When multiple components change, affected Rules run before Functions and Hosting; skipped components do not block the others. A failed backend deployment blocks the dependent frontend.
+On a push to `production`, `production.yml` compares the previous and new production commits and deploys only affected components. Frontend code, public assets and frontend build configuration select Hosting; `functions/` selects Functions; Firestore rules/indexes and Storage rules select Rules. Shared Firebase configuration selects all three. Documentation or workflow-only edits do not redeploy application components. When multiple components change, affected Rules run before Functions and Hosting; skipped components do not block the others. A failed backend deployment blocks the dependent frontend.
 
 Deployment compiles the frontend as needed but does not run tests. All production jobs use the GitHub `Prod` environment. To redeploy one component, run **Production release** manually on `production` and choose `hosting`, `functions`, or `rules`; `all` runs a complete release. The individual component workflows also remain manually runnable. After a failed mixed release, rerun the failed workflow or choose `all` before releasing further changes, since automatic comparison uses Git commits rather than deployed component versions.
 

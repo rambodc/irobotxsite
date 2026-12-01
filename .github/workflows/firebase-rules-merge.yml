@@ -17,7 +17,7 @@ jobs:
           workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
           service_account: ${{ secrets.GCP_SERVICE_ACCOUNT_EMAIL }}
       - run: npm install --global firebase-tools@14.15.2
-      - run: firebase deploy --only firestore:rules,firestore:indexes --project irobotxsite --non-interactive
+      - run: firebase deploy --only firestore:rules,firestore:indexes,storage --project irobotxsite --non-interactive
       - name: Record successful rules deployment
         env:
           GH_TOKEN: ${{ github.token }}

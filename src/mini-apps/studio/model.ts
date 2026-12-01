@@ -222,6 +222,16 @@ export interface LoopRegion {
   end: number;
 }
 
+/** Generated audio stored for this user. The bytes also live in the local project when they have been decoded. */
+export interface CloudAsset {
+  id: string;
+  name: string;
+  type: string;
+  storagePath: string;
+  /** Tempo used to trim the clip onto a whole number of bars. */
+  loopBpm: number;
+}
+
 export interface Project {
   name: string;
   bpm: number;
@@ -234,6 +244,8 @@ export interface Project {
   instrumentsReady: boolean;
   /** Bumped when named tracks need another repair pass. */
   soundRevision: number;
+  /** Lyria clips that can be fetched again from Storage. */
+  cloudAssets: CloudAsset[];
 }
 
 export interface History {
@@ -280,6 +292,7 @@ export function createProject(): Project {
     midiMap: { ...DEFAULT_MIDI_MAP },
     instrumentsReady: true,
     soundRevision: 2,
+    cloudAssets: [],
   };
 }
 
@@ -381,6 +394,70 @@ export function formatBars(seconds: number, bpm: number): string {
   const beatIndex = Math.floor((safe % bar) / beat) + 1;
   const sub = Math.floor(((safe % beat) / beat) * 4) + 1;
   return `${String(barIndex).padStart(3, "0")}.${beatIndex}.${sub}`;
+}
+
+const MAJOR_PROFILE = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
+const MINOR_PROFILE = [6.33, 2.68, 3.52, 5.38, 2.6, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
+const PITCH_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+
+function pearson(left: number[], right: number[]): number {
+  const count = left.length;
+  let sumLeft = 0;
+  let sumRight = 0;
+  for (let index = 0; index < count; index++) {
+    sumLeft += left[index];
+    sumRight += right[index];
+  }
+  const meanLeft = sumLeft / count;
+  const meanRight = sumRight / count;
+  let product = 0;
+  let leftSquare = 0;
+  let rightSquare = 0;
+  for (let index = 0; index < count; index++) {
+    const leftDelta = left[index] - meanLeft;
+    const rightDelta = right[index] - meanRight;
+    product += leftDelta * rightDelta;
+    leftSquare += leftDelta * leftDelta;
+    rightSquare += rightDelta * rightDelta;
+  }
+  const scale = Math.sqrt(leftSquare * rightSquare);
+  return scale === 0 ? 0 : product / scale;
+}
+
+/** A key the arrangement already implies, or null when the notes are too few or too ambiguous to name. */
+export function inferMusicalKey(project: Project): string | null {
+  const weights = new Array<number>(12).fill(0);
+  let total = 0;
+  for (const clip of project.clips) {
+    if (!clip.notes) continue;
+    for (const note of clip.notes) {
+      const weight = Math.max(0.05, note.duration) * Math.max(0.05, note.velocity);
+      weights[((note.pitch % 12) + 12) % 12] += weight;
+      total += weight;
+    }
+  }
+  if (total < 1.5) return null;
+  let best = -Infinity;
+  let second = -Infinity;
+  let name = "";
+  for (const [profile, mode] of [
+    [MAJOR_PROFILE, "major"],
+    [MINOR_PROFILE, "minor"],
+  ] as const) {
+    for (let tonic = 0; tonic < 12; tonic++) {
+      const rotated = profile.map((_, index) => profile[(index - tonic + 12) % 12]);
+      const score = pearson(weights, rotated);
+      if (score > best) {
+        second = best;
+        best = score;
+        name = `${PITCH_NAMES[tonic]} ${mode}`;
+      } else if (score > second) {
+        second = score;
+      }
+    }
+  }
+  if (best < 0.55 || best - second < 0.04) return null;
+  return name;
 }
 
 export function loopFromPlayhead(bpm: number, playhead: number, bars: number): LoopRegion {
@@ -503,6 +580,27 @@ function sanitizeNotes(value: unknown): MidiNote[] | undefined {
   return notes;
 }
 
+function sanitizeCloudAssets(value: unknown): CloudAsset[] {
+  if (!Array.isArray(value)) return [];
+  const assets: CloudAsset[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object") continue;
+    const id = typeof item.id === "string" ? item.id : "";
+    const storagePath = typeof item.storagePath === "string" ? item.storagePath : "";
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)) continue;
+    if (!/^users\/[A-Za-z0-9]{8,128}\/studio\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(mp3|wav)$/.test(storagePath)) continue;
+    const type = item.type === "audio/wav" ? "audio/wav" : "audio/mpeg";
+    assets.push({
+      id,
+      name: typeof item.name === "string" && item.name.trim() ? item.name.trim().slice(0, 80) : "Generated clip",
+      type,
+      storagePath,
+      loopBpm: clampBpm(typeof item.loopBpm === "number" ? item.loopBpm : 124),
+    });
+  }
+  return assets;
+}
+
 function sanitizeMap(value: unknown): Record<number, MidiTarget> {
   const map: Record<number, MidiTarget> = { ...DEFAULT_MIDI_MAP };
   if (!value || typeof value !== "object") return map;
@@ -542,6 +640,7 @@ export function sanitizeProject(value: Project | null | undefined): Project {
     midiMap: sanitizeMap(value.midiMap),
     instrumentsReady: true,
     soundRevision: 2,
+    cloudAssets: sanitizeCloudAssets(value.cloudAssets),
   };
 }
 
@@ -655,6 +754,16 @@ export function setTrack(
   };
 }
 
+/** Audio track with no instrument, so a generated clip is not retargeted to a synth or kit. */
+export function addBareTrack(project: Project, name: string): Project {
+  const index = project.tracks.length;
+  const label = name.trim().slice(0, 48) || `Audio ${index + 1}`;
+  return {
+    ...project,
+    tracks: [...project.tracks, makeTrack(label, index, null)],
+  };
+}
+
 export function addTrack(project: Project, name?: string, instrument: InstrumentId | null = null): Project {
   const index = project.tracks.length;
   const label = name || (instrument ? `Keys ${index + 1}` : `Audio ${index + 1}`);
@@ -684,6 +793,7 @@ export function placeClips(
   items: Placement[],
   trackId: string | null,
   time: number,
+  bareTrack = false,
 ): { project: Project; ids: string[] } {
   if (!items.length) return { project, ids: [] };
   let next = project;
@@ -691,7 +801,7 @@ export function placeClips(
   if (!trackId || !next.tracks.some((track) => track.id === trackId)) {
     const clips = [...next.clips];
     items.forEach((item) => {
-      next = addTrack(next, item.name);
+      next = bareTrack ? addBareTrack(next, item.name) : addTrack(next, item.name);
       const track = next.tracks[next.tracks.length - 1];
       const clip = clipFrom(track.id, item, 0);
       ids.push(clip.id);

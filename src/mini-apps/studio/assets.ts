@@ -39,6 +39,26 @@ export async function decodeFile(file: File, ctx: BaseAudioContext): Promise<Ass
   };
 }
 
+export function assetFromBuffer(
+  id: string,
+  name: string,
+  type: string,
+  buffer: AudioBuffer,
+  data: ArrayBuffer,
+): Asset {
+  return {
+    id,
+    name,
+    type,
+    duration: buffer.duration,
+    sampleRate: buffer.sampleRate,
+    channels: buffer.numberOfChannels,
+    buffer,
+    peaks: computePeaks(buffer),
+    data,
+  };
+}
+
 export async function decodeStored(
   file: { id: string; name: string; type: string; data: ArrayBuffer },
   ctx: BaseAudioContext,

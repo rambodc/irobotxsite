@@ -26,7 +26,7 @@ export function classify(files, validation = false) {
       scopes.hosting = true;
     if (file.startsWith("functions/") && !file.startsWith("functions/test/"))
       scopes.functions = true;
-    if (/^firestore\.(rules|indexes\.json)$/.test(file)) scopes.rules = true;
+    if (/^(firestore\.(rules|indexes\.json)|storage\.rules)$/.test(file)) scopes.rules = true;
     if (validation) {
       if (/^(\.github\/|scripts\/change-scope|tests\/change-scope)/.test(file))
         Object.keys(scopes).forEach((k) => (scopes[k] = true));
@@ -59,6 +59,7 @@ export function functionTargets(files, indexCoreUnchanged = false) {
     else if (f.startsWith("functions/mainnet/"))
       MAINNET_FUNCTIONS.forEach((n) => selected.add(n));
     else if (f === "functions/demo-config.js") selected.add("mainnetAnalyst");
+    else if (f.startsWith("functions/studio/")) selected.add("generateStudioClip");
     else if (f === "functions/index.js" && indexCoreUnchanged)
       MAINNET_FUNCTIONS.forEach((n) => selected.add(n));
     else return "functions";

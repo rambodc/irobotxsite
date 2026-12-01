@@ -21,6 +21,11 @@ test("deployment selects only affected services, including deleted files", () =>
     functions: false,
     rules: true,
   });
+  assert.deepEqual(classify(["storage.rules"]), {
+    hosting: false,
+    functions: false,
+    rules: true,
+  });
   assert.deepEqual(classify(["src/api.ts", "functions/package-lock.json"]), {
     hosting: true,
     functions: true,
@@ -87,5 +92,9 @@ test("worker and analyst edits deploy their own worker; shared model reaches bot
   assert.equal(
     functionTargets(["functions/demo-config.js"]),
     "functions:mainnetAnalyst",
+  );
+  assert.equal(
+    functionTargets(["functions/studio/lyria.js"]),
+    "functions:generateStudioClip",
   );
 });

@@ -5,6 +5,11 @@ import {
   functionTargets,
   MAINNET_FUNCTIONS,
 } from "../scripts/change-scope.mjs";
+import {
+  resolveFunctionTargets,
+  sourceFunctionNames,
+} from "../scripts/source-functions.mjs";
+import { readFileSync } from "node:fs";
 test("deployment selects only affected services, including deleted files", () => {
   assert.deepEqual(classify(["src/App.tsx", "public/images/hero.avif"]), {
     hosting: true,
@@ -77,7 +82,13 @@ test("Mainnet-only changes target only Mainnet exports", () => {
       .map((n) => "functions:" + n)
       .join(","),
   );
-  assert.equal(functionTargets(["functions/policy.js"]), "functions");
+  const all = functionTargets(["functions/policy.js"]);
+  assert.ok(all.includes("functions:generateStudioClip"));
+  assert.ok(all.includes("functions:getProfile"));
+  assert.ok(all.includes("functions:mainnetAnalyst"));
+  assert.equal(all.includes("functions:qbChemApi"), false);
+  assert.equal(all.includes("functions:qbChemOAuthCallback"), false);
+  assert.notEqual(all, "functions");
 });
 
 test("worker and analyst edits deploy their own worker; shared model reaches both consumers", () => {
@@ -97,4 +108,17 @@ test("worker and analyst edits deploy their own worker; shared model reaches bot
     functionTargets(["functions/studio/lyria.js"]),
     "functions:generateStudioClip",
   );
+});
+
+test("a full functions deploy names source exports and leaves project-only functions alone", () => {
+  const source = readFileSync(new URL("../functions/index.js", import.meta.url), "utf8");
+  const names = sourceFunctionNames(source);
+  assert.ok(names.includes("generateStudioClip"));
+  assert.equal(names.includes("qbChemApi"), false);
+  assert.equal(names.includes("qbChemOAuthCallback"), false);
+  const resolved = resolveFunctionTargets("functions", source);
+  assert.equal(resolved.includes(",functions,"), false);
+  assert.notEqual(resolved, "functions");
+  assert.equal(resolveFunctionTargets("functions:getProfile", source), "functions:getProfile");
+  assert.throws(() => resolveFunctionTargets("functions,functions:getProfile", source));
 });

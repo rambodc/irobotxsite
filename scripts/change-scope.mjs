@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { appendFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { sourceFunctionTargets } from "./source-functions.mjs";
 export const MAINNET_FUNCTIONS = [
   "mainnetDashboard",
   "mainnetSettings",
@@ -62,7 +63,7 @@ export function functionTargets(files, indexCoreUnchanged = false) {
     else if (f.startsWith("functions/studio/")) selected.add("generateStudioClip");
     else if (f === "functions/index.js" && indexCoreUnchanged)
       MAINNET_FUNCTIONS.forEach((n) => selected.add(n));
-    else return "functions";
+    else return sourceFunctionTargets(readFileSync(new URL("../functions/index.js", import.meta.url), "utf8"));
   }
   return selected.size
     ? [...selected]

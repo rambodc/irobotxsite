@@ -47,6 +47,10 @@ jobs:
       - name: Wipe QB Chem data with the functions runtime
         run: |
           set -euo pipefail
+          if ! gcloud run services describe retireqbchem --region=us-central1 --project=irobotxsite --format='value(status.url)' >/dev/null 2>&1; then
+            echo "retireQbChem is already gone"
+            exit 0
+          fi
           TOKEN=$(openssl rand -hex 32)
           gcloud run services update retireqbchem --region=us-central1 --project=irobotxsite --quiet --update-env-vars="RETIRE_TOKEN=${TOKEN}"
           URI=$(gcloud run services describe retireqbchem --region=us-central1 --project=irobotxsite --format='value(status.url)')

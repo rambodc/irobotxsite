@@ -130,10 +130,14 @@ if ! gcloud storage buckets describe "gs://${STAGING_BUCKET}" --project="$PROJEC
 fi
 
 echo "Letting Cloud Build read the staging bucket"
-run gcloud storage buckets add-iam-policy-binding "gs://${STAGING_BUCKET}" \
+# The deploy account cannot edit bucket IAM. An owner or irobotx-agent grants this once when the bucket is created.
+if ! gcloud storage buckets add-iam-policy-binding "gs://${STAGING_BUCKET}" \
   --project="$PROJECT" \
   --member="serviceAccount:${RUNTIME}" \
-  --role=roles/storage.objectAdmin
+  --role=roles/storage.objectAdmin >"$err" 2>&1; then
+  echo "Could not edit bucket IAM; assuming the binding already exists"
+  tail -n 3 "$err"
+fi
 
 echo "Building the Demucs image"
 run gcloud builds submit services/demucs \

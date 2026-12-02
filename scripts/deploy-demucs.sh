@@ -9,6 +9,8 @@ REGION=us-central1
 SERVICE=studio-demucs
 REPO=studio
 IMAGE="${REGION}-docker.pkg.dev/${PROJECT}/${REPO}/demucs:latest"
+STAGING_BUCKET="${PROJECT}-build-source"
+STAGING="gs://${STAGING_BUCKET}/demucs"
 RUNTIME=881476176668-compute@developer.gserviceaccount.com
 DEPLOYER=github-deploy@irobotxsite.iam.gserviceaccount.com
 
@@ -109,8 +111,35 @@ if ! gcloud artifacts repositories describe "$REPO" --location="$REGION" --proje
     --description="Pulse Studio images"
 fi
 
+echo "Preparing a Cloud Build staging bucket the deploy account can write"
+if ! gcloud storage buckets describe "gs://${STAGING_BUCKET}" --project="$PROJECT" >"$err" 2>&1; then
+  echo "Creating ${STAGING_BUCKET}"
+  set +e
+  gcloud storage buckets create "gs://${STAGING_BUCKET}" \
+    --location="$REGION" --project="$PROJECT" --uniform-bucket-level-access >"$err" 2>&1
+  status=$?
+  set -e
+  cat "$err"
+  if [ "$status" -ne 0 ]; then
+    if grep -Eqi "already exists|ALREADY_EXISTS" "$err"; then
+      echo "Staging bucket already exists"
+    else
+      blocked "The deploy account could not create gs://${STAGING_BUCKET}."
+    fi
+  fi
+fi
+
+echo "Letting Cloud Build read the staging bucket"
+run gcloud storage buckets add-iam-policy-binding "gs://${STAGING_BUCKET}" \
+  --project="$PROJECT" \
+  --member="serviceAccount:${RUNTIME}" \
+  --role=roles/storage.objectAdmin
+
 echo "Building the Demucs image"
-run gcloud builds submit services/demucs --project="$PROJECT" --region="$REGION" --tag="$IMAGE" --timeout=3600s --disk-size=100
+run gcloud builds submit services/demucs \
+  --project="$PROJECT" --region="$REGION" --tag="$IMAGE" \
+  --timeout=3600s --disk-size=100 \
+  --gcs-source-staging-dir="${STAGING}"
 
 echo "Deploying ${SERVICE} with an NVIDIA L4"
 run gcloud run deploy "$SERVICE" \

@@ -47,3 +47,5 @@ jobs:
           sudo apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ffmpeg
           node scripts/lyria-smoke.mjs
+      - name: Point splitStudioClip at the Demucs service
+        run: bash scripts/wire-demucs-url.sh

@@ -19,6 +19,7 @@ jobs:
       hosting: ${{ steps.scope.outputs.hosting }}
       functions: ${{ steps.scope.outputs.functions }}
       rules: ${{ steps.scope.outputs.rules }}
+      demucs: ${{ steps.scope.outputs.demucs }}
       targets: ${{ steps.scope.outputs.targets }}
     steps:
       - uses: actions/checkout@v4
@@ -65,20 +66,25 @@ jobs:
           test "$ok" = 1
           gcloud functions delete retireQbChem --gen2 --region=us-central1 --project=irobotxsite --quiet
       - run: node scripts/remove-qbchem.mjs
+  demucs:
+    needs: changes
+    if: needs.changes.outputs.demucs == 'true'
+    uses: ./.github/workflows/demucs-deploy.yml
+    secrets: inherit
   rules:
     needs: changes
     if: needs.changes.outputs.rules == 'true'
     uses: ./.github/workflows/firebase-rules-merge.yml
     secrets: inherit
   functions:
-    needs: [changes, rules]
-    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.functions == 'true' && (needs.rules.result == 'success' || needs.rules.result == 'skipped') }}
+    needs: [changes, rules, demucs]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.functions == 'true' && (needs.rules.result == 'success' || needs.rules.result == 'skipped') && (needs.demucs.result == 'success' || needs.demucs.result == 'skipped') }}
     uses: ./.github/workflows/firebase-functions-merge.yml
     with:
       targets: ${{ needs.changes.outputs.targets }}
     secrets: inherit
   hosting:
-    needs: [changes, rules, functions]
-    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.hosting == 'true' && (needs.rules.result == 'success' || needs.rules.result == 'skipped') && (needs.functions.result == 'success' || needs.functions.result == 'skipped') }}
+    needs: [changes, rules, functions, demucs]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.hosting == 'true' && (needs.rules.result == 'success' || needs.rules.result == 'skipped') && (needs.functions.result == 'success' || needs.functions.result == 'skipped') && (needs.demucs.result == 'success' || needs.demucs.result == 'skipped') }}
     uses: ./.github/workflows/firebase-hosting-merge.yml
     secrets: inherit

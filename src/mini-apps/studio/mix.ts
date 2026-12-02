@@ -135,6 +135,7 @@ export function scheduleMix(
     tracks.set(track.id, { gain, panLeft, panRight, output: merger });
     const same = project.clips.filter((clip) => clip.trackId === track.id);
     for (const clip of same) {
+      if (clip.muted) continue;
       if (isMidiClip(clip) && track.instrument && clip.notes) {
         const input = ctx.createGain();
         const filter = ctx.createBiquadFilter();

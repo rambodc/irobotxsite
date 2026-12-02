@@ -4,6 +4,7 @@ import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { defineSecret } from "firebase-functions/params";
 import { createGenerateStudioClip } from "./studio/generate.js";
+import { createSplitStudioClip } from "./studio/split.js";
 import { createHash, randomBytes } from "node:crypto";
 import {
   email,
@@ -41,6 +42,13 @@ const studioBase = {
   timeoutSeconds: 180,
   memory: "512MiB",
   concurrency: 2,
+};
+const splitBase = {
+  ...base,
+  timeoutSeconds: 540,
+  memory: "512MiB",
+  concurrency: 1,
+  maxInstances: 2,
 };
 const hash = (v) => createHash("sha256").update(v).digest("hex");
 const now = () => FieldValue.serverTimestamp();
@@ -425,6 +433,15 @@ export const generateStudioClip = createGenerateStudioClip({
   current,
   db,
   options: studioBase,
+  FieldValue,
+});
+
+export const splitStudioClip = createSplitStudioClip({
+  onCall,
+  HttpsError,
+  current,
+  db,
+  options: splitBase,
   FieldValue,
 });
 

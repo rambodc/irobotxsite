@@ -211,6 +211,8 @@ export interface Clip {
   duration: number;
   fadeIn: number;
   fadeOut: number;
+  /** The clip stays on the timeline and is left out of the mix. */
+  muted?: boolean;
   /** Present on MIDI clips. Audio clips omit it. */
   notes?: MidiNote[];
   /** Sustain, bend, mod wheel, and aftertouch for this clip. */
@@ -261,6 +263,38 @@ export type HistoryAction =
   | { type: "load"; project: Project };
 
 const PALETTE = ["#ff2fd2", "#25e8ff", "#8b5cff", "#b6ff3b", "#ffb03b", "#7aa2ff"];
+const UID = "[A-Za-z0-9]{8,128}";
+const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+
+/** Demucs htdemucs_6s, in the order the arrangement lays them out. */
+export const STEM_NAMES = ["drums", "bass", "vocals", "guitar", "piano", "other"] as const;
+export type StemName = (typeof STEM_NAMES)[number];
+
+export function stemTrackName(stem: StemName): string {
+  return stem.slice(0, 1).toUpperCase() + stem.slice(1);
+}
+
+export function isLyriaStoragePath(path: string): boolean {
+  return new RegExp(`^users/${UID}/studio/${UUID}\\.(mp3|wav)$`).test(path);
+}
+
+export function isStemStoragePath(path: string): boolean {
+  return new RegExp(`^users/${UID}/studio/stems/${UUID}/(?:${STEM_NAMES.join("|")})\\.wav$`).test(path);
+}
+
+export function isOwnedStudioPath(uid: string, path: string): boolean {
+  const escaped = uid.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (!new RegExp(`^users/${escaped}/`).test(path)) return false;
+  return isLyriaStoragePath(path) || isStemStoragePath(path);
+}
+
+/** The cloud object for a Lyria clip. Uploads and stem tracks are not included. */
+export function lyriaAsset(project: Project, clip: Clip): CloudAsset | null {
+  if (isMidiClip(clip)) return null;
+  const asset = project.cloudAssets.find((item) => item.id === clip.assetId);
+  if (!asset || !isLyriaStoragePath(asset.storagePath)) return null;
+  return asset;
+}
 const NAMES = ["Vocals", "Drums", "Bass", "Synth Lead", "Perc", "Music"];
 const DEFAULT_INSTRUMENTS: (InstrumentId | null)[] = [null, "drums", "bass", "lead"];
 
@@ -588,7 +622,7 @@ function sanitizeCloudAssets(value: unknown): CloudAsset[] {
     const id = typeof item.id === "string" ? item.id : "";
     const storagePath = typeof item.storagePath === "string" ? item.storagePath : "";
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)) continue;
-    if (!/^users\/[A-Za-z0-9]{8,128}\/studio\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(mp3|wav)$/.test(storagePath)) continue;
+    if (!isLyriaStoragePath(storagePath) && !isStemStoragePath(storagePath)) continue;
     const type = item.type === "audio/wav" ? "audio/wav" : "audio/mpeg";
     assets.push({
       id,
@@ -624,7 +658,10 @@ export function sanitizeProject(value: Project | null | undefined): Project {
     .map((clip) => {
       const notes = sanitizeNotes(clip.notes);
       const controls = sanitizeControls(clip.controls);
-      return notes ? { ...clip, notes, controls, assetId: clip.assetId || "" } : { ...clip, notes: undefined, controls: undefined };
+      const muted = clip.muted === true;
+      return notes
+        ? { ...clip, notes, controls, muted, assetId: clip.assetId || "" }
+        : { ...clip, notes: undefined, controls: undefined, muted };
     });
   const fallback = createProject();
   return {
@@ -762,6 +799,50 @@ export function addBareTrack(project: Project, name: string): Project {
     ...project,
     tracks: [...project.tracks, makeTrack(label, index, null)],
   };
+}
+
+export interface StemPlacement {
+  stem: StemName;
+  assetId: string;
+  duration: number;
+}
+
+/** Keep the source clip, silence it, and lay each stem on a new audio track at the same window. */
+export function splitIntoTracks(project: Project, clipId: string, stems: StemPlacement[]): Project | null {
+  const clip = project.clips.find((item) => item.id === clipId);
+  if (!clip || isMidiClip(clip) || !lyriaAsset(project, clip)) return null;
+  const byName = new Map(stems.map((stem) => [stem.stem, stem]));
+  if (!STEM_NAMES.every((name) => byName.has(name))) return null;
+  const windows = STEM_NAMES.map((name) => {
+    const stem = byName.get(name)!;
+    const available = stem.duration - clip.offset;
+    const duration = Math.min(clip.duration, available);
+    return { name, stem, duration };
+  });
+  if (windows.some((item) => item.duration < MIN_CLIP)) return null;
+  let next: Project = {
+    ...project,
+    clips: project.clips.map((item) => (item.id === clip.id ? { ...item, muted: true } : item)),
+  };
+  const clips = [...next.clips];
+  for (const item of windows) {
+    next = addBareTrack(next, stemTrackName(item.name));
+    const track = next.tracks[next.tracks.length - 1];
+    clips.push(
+      clampFades({
+        id: newId(),
+        trackId: track.id,
+        assetId: item.stem.assetId,
+        name: stemTrackName(item.name),
+        start: clip.start,
+        offset: clip.offset,
+        duration: item.duration,
+        fadeIn: clip.fadeIn,
+        fadeOut: clip.fadeOut,
+      }),
+    );
+  }
+  return { ...next, clips };
 }
 
 export function addTrack(project: Project, name?: string, instrument: InstrumentId | null = null): Project {

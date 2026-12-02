@@ -609,6 +609,40 @@
     inset 0 0 18px color-mix(in srgb, var(--c) 28%, transparent);
 }
 .pulse-clip canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.pulse-clip.muted { opacity: 0.45; }
+.pulse-split {
+  position: absolute;
+  left: 8px;
+  bottom: 6px;
+  z-index: 5;
+  max-width: calc(100% - 16px);
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(37, 232, 255, 0.55);
+  background: rgba(8, 7, 16, 0.88);
+  color: white;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  cursor: pointer;
+}
+.pulse-split:disabled { opacity: 0.7; cursor: progress; }
+.pulse-split-banner { display: flex; flex-direction: column; gap: 6px; padding: 0 2px 8px; }
+.pulse-split-banner .status { margin: 0; color: var(--cy); font-size: 12px; }
+.pulse-split-banner .error { margin: 0; color: #ff8aa8; font-size: 12px; }
+.pulse-split-bar {
+  height: 3px;
+  border-radius: 99px;
+  background: linear-gradient(90deg, transparent, #25e8ff, #ff2fd2, transparent);
+  background-size: 40% 100%;
+  animation: pulse-split 1.1s linear infinite;
+}
+@keyframes pulse-split {
+  from { background-position: -40% 0; }
+  to { background-position: 140% 0; }
+}
 .pulse-clip-name {
   position: absolute;
   left: 10px;

@@ -37,6 +37,11 @@ import {
   pasteClips,
   placeClips,
   projectEnd,
+  lyriaAsset,
+  splitIntoTracks,
+  stemTrackName,
+  type CloudAsset,
+  type StemPlacement,
   removeTrack,
   sanitizeProject,
   setTrack,
@@ -60,7 +65,8 @@ import { eventPlayhead, MidiHub, PAD_CHANNEL, padCcSlot, type MidiMessage, type 
 import { padSlot } from "./instruments";
 import { isSampledInstrument, loadSampleBank, LYRIA_CREDIT, SAMPLE_CREDITS, type SampleBank } from "./sampleBank";
 import { bufferFromChannels, channelsOf, loopToBars } from "./loop";
-import { clipTitle, decodeBase64, downloadStudioAudio, isOwnedStudioPath, requestStudioClip, studioErrorMessage } from "./lyria";
+import { clipTitle, decodeBase64, downloadStudioAudio, isOwnedStudioPath, isStemStoragePath, requestStudioClip, studioErrorMessage } from "./lyria";
+import { isStemName, requestStemSplit, splitErrorMessage } from "./split";
 import GeneratePanel from "./GeneratePanel";
 import { realizePerformance, type OpenNote } from "./notes";
 import { InstrumentRack } from "./rack";
@@ -137,6 +143,9 @@ export default function StudioApp({ profile }: { profile: Profile }) {
   const [generateVocals, setGenerateVocals] = useState(false);
   const [generateLyrics, setGenerateLyrics] = useState("");
   const [generating, setGenerating] = useState(false);
+  const [splittingId, setSplittingId] = useState<string | null>(null);
+  const [splitStatus, setSplitStatus] = useState("");
+  const [splitError, setSplitError] = useState("");
   const [generateStatus, setGenerateStatus] = useState("");
   const [generateError, setGenerateError] = useState("");
   const [pxPerSec, setPxPerSec] = useState(() => readNumber("pulse-studio-zoom", 88, 18, 360));
@@ -1010,6 +1019,56 @@ export default function StudioApp({ profile }: { profile: Profile }) {
     }
   }
 
+  async function splitGenerated(clipId: string) {
+    if (splittingId) return;
+    const source = live.current.view;
+    const clip = source.clips.find((item) => item.id === clipId);
+    const cloud = clip ? lyriaAsset(source, clip) : null;
+    if (!clip || !cloud) return;
+    setSplittingId(clip.id);
+    setSplitError("");
+    setSplitStatus("Splitting into drums, bass, vocals, guitar, piano, and other. The first split can take a few minutes while the GPU starts.");
+    try {
+      const result = await requestStemSplit(cloud.id);
+      setSplitStatus("Loading the six stems…");
+      const ctx = engine().ctx;
+      const made: Asset[] = [];
+      const clouds: CloudAsset[] = [];
+      const placements: StemPlacement[] = [];
+      for (const stem of result.stems) {
+        if (!isStemStoragePath(stem.storagePath) || !isOwnedStudioPath(profile.uid, stem.storagePath) || !isStemName(stem.name)) {
+          throw new Error("unexpected-stem");
+        }
+        const data = await downloadStudioAudio(stem.storagePath);
+        const decoded = await ctx.decodeAudioData(data.slice(0));
+        const id = newId();
+        const name = stemTrackName(stem.name);
+        made.push(assetFromBuffer(id, name, "audio/wav", decoded, data));
+        clouds.push({ id, name, type: "audio/wav", storagePath: stem.storagePath, loopBpm: cloud.loopBpm });
+        placements.push({ stem: stem.name, assetId: id, duration: decoded.duration });
+      }
+      setAssets((current) => [...current, ...made]);
+      const placed = splitIntoTracks(
+        { ...live.current.view, cloudAssets: [...live.current.view.cloudAssets, ...clouds] },
+        clip.id,
+        placements,
+      );
+      if (!placed) throw new Error("align");
+      commit(placed, [clip.id]);
+      setToast("Split into six tracks. The original clip is muted.");
+      setSplitStatus("");
+    } catch (error) {
+      setSplitStatus("");
+      setSplitError(
+        error instanceof Error && (error.message === "unexpected-stem" || error.message === "align")
+          ? "The stems came back in a form the studio couldn't place. Try again."
+          : splitErrorMessage(error),
+      );
+    } finally {
+      setSplittingId(null);
+    }
+  }
+
   async function newProject() {
     if (view.clips.length && !window.confirm("Start a new mix? The current project on this device will be cleared.")) return;
     engineRef.current?.stop();
@@ -1192,6 +1251,13 @@ export default function StudioApp({ profile }: { profile: Profile }) {
                 <button type="button" className="pulse-tool" aria-label="Redo" disabled={!history.future.length} onClick={redo}><Redo2 size={13} /></button>
               </div>
             </div>
+            {(splitStatus || splitError) && (
+              <div className="pulse-split-banner" role="status">
+                {splitStatus && <div className="pulse-split-bar" />}
+                {splitStatus && <p className="status">{splitStatus}</p>}
+                {splitError && <p className="error" role="alert">{splitError}</p>}
+              </div>
+            )}
             {generateOpen && (
               <GeneratePanel
                 prompt={generatePrompt}
@@ -1241,6 +1307,8 @@ export default function StudioApp({ profile }: { profile: Profile }) {
               onActive={setActiveId}
               onEditMidi={setRollId}
               onNotice={setToast}
+              splittingId={splittingId}
+              onSplit={(clipId) => void splitGenerated(clipId)}
             />
           </section>
           <Transport

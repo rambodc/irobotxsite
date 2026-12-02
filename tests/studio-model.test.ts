@@ -12,6 +12,12 @@ import {
   snapTime,
   splitAt,
   trimClip,
+  createProject,
+  isLyriaStoragePath,
+  isStemStoragePath,
+  lyriaAsset,
+  splitIntoTracks,
+  STEM_NAMES,
   type Clip,
   type Project,
 } from "../src/mini-apps/studio/model";
@@ -187,5 +193,72 @@ describe("pulse studio encoders", () => {
     expect(bytes.length).toBeGreaterThan(500);
     expect(bytes[0]).toBe(0xff);
     expect(bytes[1] & 0xe0).toBe(0xe0);
+  });
+});
+
+describe("stem split", () => {
+  const storagePath = "users/abcdefghij/studio/11111111-1111-4111-8111-111111111111.mp3";
+  const stemPath = "users/abcdefghij/studio/stems/11111111-1111-4111-8111-111111111111/drums.wav";
+
+  it("lays six stems on the source window and mutes only that Lyria clip", () => {
+    const base = createProject();
+    const source = base.tracks[0];
+    const project: Project = {
+      ...base,
+      clips: [
+        {
+          id: "lyria",
+          trackId: source.id,
+          assetId: "asset-1",
+          name: "dusty drums",
+          start: 4,
+          offset: 0.5,
+          duration: 8,
+          fadeIn: 0,
+          fadeOut: 0,
+        },
+        {
+          id: "upload",
+          trackId: source.id,
+          assetId: "local",
+          name: "imported",
+          start: 1,
+          offset: 0,
+          duration: 2,
+          fadeIn: 0,
+          fadeOut: 0,
+        },
+      ],
+      cloudAssets: [
+        { id: "asset-1", name: "dusty drums", type: "audio/mpeg", storagePath, loopBpm: 100 },
+        { id: "stem-asset", name: "Drums", type: "audio/wav", storagePath: stemPath, loopBpm: 100 },
+      ],
+    };
+    expect(lyriaAsset(project, project.clips[0])?.id).toBe("asset-1");
+    expect(lyriaAsset(project, project.clips[1])).toBeNull();
+    expect(isLyriaStoragePath(storagePath)).toBe(true);
+    expect(isLyriaStoragePath(stemPath)).toBe(false);
+    expect(isStemStoragePath(stemPath)).toBe(true);
+    const split = splitIntoTracks(
+      project,
+      "lyria",
+      STEM_NAMES.map((stem) => ({ stem, assetId: `stem-${stem}`, duration: 30 })),
+    );
+    expect(split).not.toBeNull();
+    const original = split!.clips.find((item) => item.id === "lyria");
+    const upload = split!.clips.find((item) => item.id === "upload");
+    expect(original?.muted).toBe(true);
+    expect(original?.trackId).toBe(source.id);
+    expect(upload?.muted).toBeFalsy();
+    const added = split!.tracks.slice(base.tracks.length);
+    expect(added.map((track) => track.name)).toEqual(["Drums", "Bass", "Vocals", "Guitar", "Piano", "Other"]);
+    expect(added.every((track) => track.instrument === null)).toBe(true);
+    for (const track of added) {
+      const stem = split!.clips.find((item) => item.trackId === track.id);
+      expect(stem?.start).toBe(4);
+      expect(stem?.offset).toBe(0.5);
+      expect(stem?.duration).toBe(8);
+    }
+    expect(splitIntoTracks(project, "upload", STEM_NAMES.map((stem) => ({ stem, assetId: stem, duration: 30 })))).toBeNull();
   });
 });

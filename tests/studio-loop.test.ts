@@ -84,5 +84,7 @@ describe("musical key and generated clip placement", () => {
     expect(clipTitle("  warm   Rhodes chords in F minor that go on and on and on past the label")).toMatch(/…$/);
     expect(isOwnedStudioPath("abc1234567", "users/abc1234567/studio/11111111-1111-4111-8111-111111111111.mp3")).toBe(true);
     expect(isOwnedStudioPath("abc1234567", "users/someoneelse/studio/11111111-1111-4111-8111-111111111111.mp3")).toBe(false);
+    expect(isOwnedStudioPath("abc1234567", "users/abc1234567/studio/stems/11111111-1111-4111-8111-111111111111/vocals.wav")).toBe(true);
+    expect(isOwnedStudioPath("abc1234567", "users/abc1234567/studio/stems/11111111-1111-4111-8111-111111111111/violin.wav")).toBe(false);
   });
 });

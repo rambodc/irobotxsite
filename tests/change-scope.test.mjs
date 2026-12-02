@@ -4,6 +4,7 @@ import {
   classify,
   functionTargets,
   MAINNET_FUNCTIONS,
+  wantsDemucs,
 } from "../scripts/change-scope.mjs";
 import {
   resolveFunctionTargets,
@@ -106,8 +107,14 @@ test("worker and analyst edits deploy their own worker; shared model reaches bot
   );
   assert.equal(
     functionTargets(["functions/studio/lyria.js"]),
-    "functions:generateStudioClip",
+    "functions:generateStudioClip,functions:splitStudioClip",
   );
+});
+
+test("Demucs image changes are a separate deploy from the functions", () => {
+  assert.equal(wantsDemucs(["services/demucs/Dockerfile", "src/App.tsx"]), true);
+  assert.equal(wantsDemucs(["functions/studio/split.js"]), false);
+  assert.equal(wantsDemucs(["README.md"]), false);
 });
 
 test("a full functions deploy names source exports and leaves project-only functions alone", () => {

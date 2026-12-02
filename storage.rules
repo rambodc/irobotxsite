@@ -7,6 +7,13 @@ service firebase.storage {
         && file.matches('^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.(mp3|wav)$');
       allow write: if false;
     }
+    match /users/{uid}/studio/stems/{clipId}/{stem} {
+      allow read: if request.auth != null
+        && request.auth.uid == uid
+        && clipId.matches('^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
+        && stem.matches('^(drums|bass|vocals|guitar|piano|other)\\.wav$');
+      allow write: if false;
+    }
     match /{allPaths=**} {
       allow read, write: if false;
     }

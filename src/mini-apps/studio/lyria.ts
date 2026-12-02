@@ -2,6 +2,8 @@ import { httpsCallable } from "firebase/functions";
 import { getBytes, getStorage, ref } from "firebase/storage";
 import { functions, verifyBrowser } from "../../firebaseClient";
 
+export { isOwnedStudioPath, isLyriaStoragePath, isStemStoragePath } from "./model";
+
 export interface StudioClipRequest {
   prompt: string;
   vocals: boolean;
@@ -21,12 +23,6 @@ export interface StudioClipResult {
 export function clipTitle(prompt: string): string {
   const clean = prompt.replace(/\s+/g, " ").trim();
   return clean.length > 48 ? `${clean.slice(0, 47)}…` : clean || "Generated clip";
-}
-
-export function isOwnedStudioPath(uid: string, path: string): boolean {
-  return new RegExp(
-    `^users/${uid.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/studio/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.(mp3|wav)$`,
-  ).test(path);
 }
 
 export function decodeBase64(value: string): ArrayBuffer {
@@ -58,6 +54,6 @@ export async function requestStudioClip(input: StudioClipRequest): Promise<Studi
 }
 
 export async function downloadStudioAudio(path: string): Promise<ArrayBuffer> {
-  const bytes = await getBytes(ref(getStorage(), path), 8_000_000);
+  const bytes = await getBytes(ref(getStorage(), path), 12_000_000);
   return bytes.slice(0);
 }

@@ -15,6 +15,7 @@ import {
   type InstrumentId,
   trimClip,
   volumeDb,
+  lyriaAsset,
   type Clip,
   type Project,
 } from "./model";
@@ -48,6 +49,8 @@ interface Props {
   onActive: (id: string) => void;
   onEditMidi: (id: string) => void;
   onNotice: (text: string) => void;
+  splittingId: string | null;
+  onSplit: (clipId: string) => void;
 }
 
 export default function Timeline({
@@ -68,6 +71,8 @@ export default function Timeline({
   onActive,
   onEditMidi,
   onNotice,
+  splittingId,
+  onSplit,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const sideRef = useRef<HTMLDivElement>(null);
@@ -423,7 +428,7 @@ export default function Timeline({
             {project.tracks.map((track) => (
               <div key={track.id} className={dropTrack === track.id ? "pulse-lane drop" : "pulse-lane"} data-track-id={track.id} style={{ ["--beat" as string]: `${beat * pxPerSec}px`, ["--bar" as string]: `${bar * pxPerSec}px` }}>
                 {project.clips.filter((clip) => clip.trackId === track.id).map((clip) => (
-                  <ClipView key={clip.id} clip={clip} color={track.color} pxPerSec={pxPerSec} selected={selection.includes(clip.id)} asset={assets.get(clip.assetId)} onMove={beginMove} onTrim={beginTrim} onFade={beginFade} onEdit={() => onEditMidi(clip.id)} />
+                  <ClipView key={clip.id} clip={clip} color={track.color} pxPerSec={pxPerSec} selected={selection.includes(clip.id)} asset={assets.get(clip.assetId)} splittable={Boolean(lyriaAsset(project, clip))} splitting={splittingId === clip.id} splitBusy={splittingId !== null} onSplit={() => onSplit(clip.id)} onMove={beginMove} onTrim={beginTrim} onFade={beginFade} onEdit={() => onEditMidi(clip.id)} />
                 ))}
               </div>
             ))}
@@ -498,6 +503,10 @@ function ClipView({
   pxPerSec,
   selected,
   asset,
+  splittable,
+  splitting,
+  splitBusy,
+  onSplit,
   onMove,
   onTrim,
   onFade,
@@ -508,6 +517,10 @@ function ClipView({
   pxPerSec: number;
   selected: boolean;
   asset?: Asset;
+  splittable: boolean;
+  splitting: boolean;
+  splitBusy: boolean;
+  onSplit: () => void;
   onMove: (event: ReactPointerEvent, clip: Clip) => void;
   onTrim: (event: ReactPointerEvent, clip: Clip, edge: "start" | "end") => void;
   onFade: (event: ReactPointerEvent, clip: Clip, edge: "in" | "out") => void;
@@ -528,7 +541,7 @@ function ClipView({
   const fadeOut = clip.duration > 0 ? (clip.fadeOut / clip.duration) * 100 : 0;
   return (
     <div
-      className={selected ? "pulse-clip on" : "pulse-clip"}
+      className={`${selected ? "pulse-clip on" : "pulse-clip"}${clip.muted ? " muted" : ""}`}
       style={{ left: clip.start * pxPerSec, width, ["--c" as string]: color }}
       onPointerDown={(event) => onMove(event, clip)}
       onDoubleClick={(event) => {
@@ -566,7 +579,21 @@ function ClipView({
           <path d="M0 0 C 30 8 45 100 100 100" />
         </svg>
       )}
-      <span className="pulse-clip-name">{clip.name}</span>
+      <span className="pulse-clip-name">{clip.muted ? `${clip.name} · muted` : clip.name}</span>
+      {splittable && (
+        <button
+          type="button"
+          className="pulse-split"
+          disabled={splitBusy}
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation();
+            onSplit();
+          }}
+        >
+          {splitting ? "Splitting…" : "Split into tracks"}
+        </button>
+      )}
       <button type="button" className="pulse-handle fade in" aria-label={`Fade in ${clip.name}`} style={{ left: `max(3px, calc(${fadeIn}% - 8px))` }} onPointerDown={(event) => onFade(event, clip, "in")} />
       <button type="button" className="pulse-handle fade out" aria-label={`Fade out ${clip.name}`} style={{ right: `max(3px, calc(${fadeOut}% - 8px))` }} onPointerDown={(event) => onFade(event, clip, "out")} />
       <button type="button" className="pulse-handle trim in" aria-label={`Trim start of ${clip.name}`} onPointerDown={(event) => onTrim(event, clip, "start")} />

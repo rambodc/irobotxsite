@@ -39,6 +39,15 @@ export function classify(files, validation = false) {
   }
   return scopes;
 }
+export function wantsDemucs(files) {
+  return files.some(
+    (file) =>
+      file.startsWith("services/demucs/") ||
+      file === "scripts/deploy-demucs.sh" ||
+      file === "scripts/demucs-smoke.mjs" ||
+      file === "scripts/wire-demucs-url.sh",
+  );
+}
 export function functionTargets(files, indexCoreUnchanged = false) {
   const selected = new Set();
   for (const f of files.filter(
@@ -60,7 +69,10 @@ export function functionTargets(files, indexCoreUnchanged = false) {
     else if (f.startsWith("functions/mainnet/"))
       MAINNET_FUNCTIONS.forEach((n) => selected.add(n));
     else if (f === "functions/demo-config.js") selected.add("mainnetAnalyst");
-    else if (f.startsWith("functions/studio/")) selected.add("generateStudioClip");
+    else if (f.startsWith("functions/studio/")) {
+      selected.add("generateStudioClip");
+      selected.add("splitStudioClip");
+    }
     else if (f === "functions/index.js" && indexCoreUnchanged)
       MAINNET_FUNCTIONS.forEach((n) => selected.add(n));
     else return sourceFunctionTargets(readFileSync(new URL("../functions/index.js", import.meta.url), "utf8"));
@@ -151,8 +163,15 @@ if (
     DEPLOY_SCOPE !== "auto"
       ? "functions"
       : functionTargets(deployFiles, coreUnchanged);
+  const changed = [
+    ...new Set([
+      ...filesByScope.hosting,
+      ...filesByScope.functions,
+      ...filesByScope.rules,
+    ]),
+  ];
   const output =
-    Object.entries({ ...scopes, targets })
+    Object.entries({ ...scopes, demucs: wantsDemucs(changed), targets })
       .map(([k, v]) => `${k}=${v}`)
       .join("\n") + "\n";
   if (process.env.GITHUB_OUTPUT)

@@ -1027,7 +1027,7 @@ export default function StudioApp({ profile }: { profile: Profile }) {
     if (!clip || !cloud) return;
     setSplittingId(clip.id);
     setSplitError("");
-    setSplitStatus("Splitting into drums, bass, vocals, guitar, piano, and other. The first split can take a few minutes while the GPU starts.");
+    setSplitStatus("Splitting into drums, bass, vocals, guitar, piano, and other. A split takes a few minutes, longer if the server is waking up.");
     try {
       const result = await requestStemSplit(cloud.id);
       setSplitStatus("Loading the six stems…");

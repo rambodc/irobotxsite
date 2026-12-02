@@ -101,6 +101,14 @@ run() {
   fi
 }
 
+# github-deploy cannot run Cloud Build. When the service already exists (built and deployed from the box),
+# leave it alone. Set DEMUCS_REBUILD=1 to force a rebuild.
+if [ "${DEMUCS_REBUILD:-}" != "1" ] && gcloud run services describe "$SERVICE" --region="$REGION" --project="$PROJECT" >/dev/null 2>&1; then
+  echo "${SERVICE} already exists; skipping the image build and deploy"
+  if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "skipped=true" >> "$GITHUB_OUTPUT"; fi
+  exit 0
+fi
+
 echo "Enabling Cloud Run, Artifact Registry, and Cloud Build"
 run gcloud services enable run.googleapis.com artifactregistry.googleapis.com cloudbuild.googleapis.com --project="$PROJECT"
 

@@ -29,7 +29,7 @@ async function readJob(response) {
 }
 
 /** One authenticated split. Stems come back one at a time so a response stays under Cloud Run's limit. */
-export async function splitWithDemucs({ origin, audio, token, fetchImpl = fetch, timeoutMs = 500000 }) {
+export async function splitWithDemucs({ origin, audio, token, fetchImpl = fetch, timeoutMs = 840000, fetchTimeoutMs = 20000 }) {
   const root = demucsOrigin(origin);
   if (!root) return { kind: "unconfigured", status: 0 };
   const headers = { Authorization: `Bearer ${token}` };
@@ -54,7 +54,7 @@ export async function splitWithDemucs({ origin, audio, token, fetchImpl = fetch,
     for (const name of STEM_NAMES) {
       const response = await fetchImpl(`${root}/jobs/${jobId}/${name}`, {
         headers,
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: AbortSignal.timeout(fetchTimeoutMs),
       });
       if (!response.ok) return { kind: "unavailable", status: response.status };
       const bytes = Buffer.from(await response.arrayBuffer());

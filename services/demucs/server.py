@@ -20,12 +20,15 @@ MAX_SECONDS = 60
 JOB_TTL = 600
 PORT = int(__import__("os").environ.get("PORT", "8080"))
 
-if not torch.cuda.is_available():
-    raise SystemExit("CUDA is not available")
+# Use the GPU when the service has one, otherwise run on the CPU (slower, same output).
+DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
+if DEVICE == "cpu":
+    torch.set_num_threads(int(__import__("os").environ.get("OMP_NUM_THREADS", "4")))
+print(f"device {DEVICE}", flush=True)
 
 MODEL = get_model("htdemucs_6s")
 MODEL.eval()
-MODEL.to("cuda")
+MODEL.to(DEVICE)
 MISSING = [name for name in STEMS if name not in list(MODEL.sources)]
 if MISSING:
     raise SystemExit(f"htdemucs_6s is missing {', '.join(MISSING)}")
@@ -93,7 +96,7 @@ def separate(data):
         sources = apply_model(
             MODEL,
             centered[None],
-            device="cuda",
+            device=DEVICE,
             shifts=1,
             split=True,
             overlap=0.25,

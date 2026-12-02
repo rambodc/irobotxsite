@@ -20,7 +20,7 @@ export function isStemName(value: string): value is StemName {
 
 export async function requestStemSplit(clipId: string): Promise<StemSplitResult> {
   await verifyBrowser();
-  const call = httpsCallable<{ clipId: string }, StemSplitResult>(functions, "splitStudioClip", { timeout: 540000 });
+  const call = httpsCallable<{ clipId: string }, StemSplitResult>(functions, "splitStudioClip", { timeout: 910000 });
   return (await call({ clipId })).data;
 }
 
@@ -28,7 +28,7 @@ export function splitErrorMessage(error: unknown): string {
   const code = error && typeof error === "object" && "code" in error ? String(error.code) : "";
   const message = error && typeof error === "object" && "message" in error ? String(error.message) : "";
   if (code.includes("deadline-exceeded"))
-    return message || "The split took too long and was stopped. Try again. Once the GPU is warm it usually finishes within a minute.";
+    return message || "The split took too long and was stopped. Try again. A fresh start is slower, so a second try is usually quicker.";
   if (code.includes("resource-exhausted"))
     return message || "You've used today's 20 stem splits. The limit resets at midnight UTC.";
   if (code.includes("permission-denied")) return message || "Only clips generated with Lyria can be split.";

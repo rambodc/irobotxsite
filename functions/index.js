@@ -45,7 +45,7 @@ const studioBase = {
 };
 const splitBase = {
   ...base,
-  timeoutSeconds: 540,
+  timeoutSeconds: 900,
   memory: "512MiB",
   concurrency: 1,
   maxInstances: 2,

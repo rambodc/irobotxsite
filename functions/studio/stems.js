@@ -5,7 +5,7 @@ export const STEM_NAMES = ["drums", "bass", "vocals", "guitar", "piano", "other"
 export const DAILY_SPLIT_CAP = 20;
 export const SPLIT_CAP_MESSAGE = `You've used today's ${DAILY_SPLIT_CAP} stem splits. The limit resets at midnight UTC.`;
 export const SPLIT_UNAVAILABLE = "Stem splitting didn't finish. Try again in a moment.";
-export const SPLIT_TIMEOUT = "The split took too long and was stopped. Try again. Once the GPU is warm it usually finishes within a minute.";
+export const SPLIT_TIMEOUT = "The split took too long and was stopped. Try again. A fresh start is slower, so a second try is usually quicker.";
 export const SPLIT_UNCONFIGURED = "Stem splitting is not configured yet.";
 
 export function stemStoragePath(uid, clipId, stem) {

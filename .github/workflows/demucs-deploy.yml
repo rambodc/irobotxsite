@@ -16,9 +16,11 @@ jobs:
         with:
           workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
           service_account: ${{ secrets.GCP_SERVICE_ACCOUNT_EMAIL }}
-      - name: Deploy the private Demucs GPU service
+      - name: Deploy the private Demucs service
+        id: deploy
         run: bash scripts/deploy-demucs.sh
       - name: Split a real Lyria clip
+        if: steps.deploy.outputs.skipped != 'true'
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |

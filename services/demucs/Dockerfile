@@ -6,7 +6,7 @@ RUN apt-get update \
 
 # Keep the CUDA torch already in the base image. A normal demucs install replaces it with a CPU wheel.
 RUN pip install --no-cache-dir --no-deps demucs==4.0.1 \
-  && pip install --no-cache-dir einops julius pyyaml tqdm dora-search
+  && pip install --no-cache-dir einops julius pyyaml tqdm dora-search openunmix lameenc
 
 ENV TORCH_HOME=/opt/torch \
     XDG_CACHE_HOME=/opt/torch \

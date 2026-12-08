@@ -1,10 +1,20 @@
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { BackSide, Vector3 } from "three";
+import {
+  BackSide,
+  EquirectangularReflectionMapping,
+  PCFSoftShadowMap,
+  PMREMGenerator,
+  Vector3,
+  type Texture,
+} from "three";
+import { RGBELoader } from "three/examples/jsm/loaders/RGBELoader.js";
 import { stageById } from "../stages";
-import type { MethodId, StageId } from "../types";
+import type { CameraPose, MethodId, StageId } from "../types";
 import { CameraRig } from "./CameraRig";
 import { Forest } from "./Forest";
+import { MapsProvider } from "./maps";
+import { Satellite } from "./Satellite";
 import { Subsurface } from "./Subsurface";
 import { Surface } from "./Surface";
 import { Terrain } from "./Terrain";
@@ -28,6 +38,11 @@ type Props = {
   hotspots: SceneHotspot[];
   onHotspot: (id: string) => void;
   onReady: () => void;
+  onMapReady: () => void;
+  pose: CameraPose;
+  showMap: boolean;
+  revealSite: boolean;
+  snap: number;
 };
 
 export default function ExplorerScene(props: Props) {
@@ -38,43 +53,65 @@ export default function ExplorerScene(props: Props) {
       <Canvas
         className="ex-canvas"
         dpr={[1, 1.5]}
-        camera={{ fov: 38, near: 0.1, far: 340, position: stage.camera.position }}
+        camera={{ fov: 38, near: 0.35, far: 900, position: props.pose.position }}
+        shadows
         gl={{ antialias: true, powerPreference: "high-performance", alpha: false }}
         onCreated={({ gl }) => {
           gl.localClippingEnabled = true;
+          gl.shadowMap.enabled = true;
+          gl.shadowMap.type = PCFSoftShadowMap;
           gl.setClearColor("#9eb0ae");
-          gl.toneMappingExposure = 1.05;
+          gl.toneMappingExposure = 0.92;
         }}
       >
-        <Sky />
-        <fog attach="fog" args={["#c5d2ce", 78, 175]} />
-        <hemisphereLight args={["#e7f2fb", "#4d4938", 0.92]} />
-        <directionalLight position={[30, 42, 16]} intensity={1.65} color="#fff4e4" />
-        <directionalLight position={[-22, 16, -16]} intensity={0.3} color="#b9cce6" />
-        <ambientLight intensity={0.14} />
+        <Hdri />
+        <fog attach="fog" args={props.revealSite && !props.showMap ? ["#c5d0cc", 55, 170] : ["#c9d3d0", 700, 2200]} />
+        <hemisphereLight args={["#d5e6f5", "#4a4636", 0.45]} />
+        <directionalLight
+          castShadow
+          position={[28, 46, 18]}
+          intensity={1.7}
+          color="#fff3e2"
+          shadow-mapSize-width={1024}
+          shadow-mapSize-height={1024}
+          shadow-camera-near={4}
+          shadow-camera-far={90}
+          shadow-camera-left={-28}
+          shadow-camera-right={28}
+          shadow-camera-top={28}
+          shadow-camera-bottom={-28}
+          shadow-bias={-0.0006}
+        />
+        <directionalLight position={[-18, 14, -12]} intensity={0.18} color="#b7cbe4" />
         <CameraRig
-          pose={stage.camera}
+          pose={props.pose}
           paused={props.paused}
           reduced={props.reducedMotion}
+          snap={props.snap}
           onReady={props.onReady}
         />
-        <Terrain pad={stage.features.pad} reclaim={stage.features.reclaim} cutaway={props.cutaway} />
-        <Forest
-          pad={stage.features.pad}
-          clear={stage.features.clear}
-          reclaim={stage.features.reclaim}
-          cutaway={props.cutaway}
-        />
-        <Surface features={stage.features} flowOn={props.flowOn} />
-        <Subsurface
-          features={stage.features}
-          cutaway={props.cutaway}
-          steer={props.steer}
-          drillRef={props.drillRef}
-          method={props.method}
-          year={props.year}
-          flowOn={props.flowOn}
-        />
+        <MapLayer show={props.showMap} onReady={props.onMapReady} />
+        {props.revealSite && (
+          <MapsProvider>
+            <Terrain pad={stage.features.pad} reclaim={stage.features.reclaim} cutaway={props.cutaway} />
+            <Forest
+              pad={stage.features.pad}
+              clear={stage.features.clear}
+              reclaim={stage.features.reclaim}
+              cutaway={props.cutaway}
+            />
+            <Surface features={stage.features} flowOn={props.flowOn} />
+            <Subsurface
+              features={stage.features}
+              cutaway={props.cutaway}
+              steer={props.steer}
+              drillRef={props.drillRef}
+              method={props.method}
+              year={props.year}
+              flowOn={props.flowOn}
+            />
+          </MapsProvider>
+        )}
         <ProjectHotspots hotspots={props.hotspots} refs={refs} />
       </Canvas>
       <div className="ex-hotspots">
@@ -94,6 +131,51 @@ export default function ExplorerScene(props: Props) {
       </div>
     </>
   );
+}
+
+function MapLayer({ show, onReady }: { show: boolean; onReady: () => void }) {
+  const keep = useRef(show);
+  if (show) keep.current = true;
+  if (!keep.current) return null;
+  return <Satellite show={show} onReady={onReady} />;
+}
+
+function Hdri() {
+  const { gl, scene } = useThree();
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    let hdr: Texture | null = null;
+    let env: Texture | null = null;
+    let live = true;
+    let spent = false;
+    const pmrem = new PMREMGenerator(gl);
+    new RGBELoader().load("/explorer/sky.hdr", (texture) => {
+      if (!live) {
+        texture.dispose();
+        if (!spent) pmrem.dispose();
+        spent = true;
+        return;
+      }
+      texture.mapping = EquirectangularReflectionMapping;
+      env = pmrem.fromEquirectangular(texture).texture;
+      scene.environment = env;
+      scene.background = texture;
+      scene.environmentIntensity = 0.8;
+      hdr = texture;
+      pmrem.dispose();
+      spent = true;
+      setReady(true);
+    });
+    return () => {
+      live = false;
+      if (hdr && scene.background === hdr) scene.background = null;
+      if (env && scene.environment === env) scene.environment = null;
+      hdr?.dispose();
+      env?.dispose();
+      if (!spent) pmrem.dispose();
+    };
+  }, [gl, scene]);
+  return ready ? null : <Sky />;
 }
 
 function Sky() {

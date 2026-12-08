@@ -8,11 +8,13 @@ export function CameraRig({
   pose,
   paused,
   reduced,
+  snap,
   onReady,
 }: {
   pose: CameraPose;
   paused: boolean;
   reduced: boolean;
+  snap: number;
   onReady: () => void;
 }) {
   const { camera, gl } = useThree();
@@ -26,6 +28,7 @@ export function CameraRig({
   const offset = useRef(new Vector3());
   const spherical = useRef(new Spherical());
   const perf = useRef({ acc: 0, frames: 0, dropped: false });
+  const seenSnap = useRef(snap);
   if (current.current == null) {
     current.current = {
       pos: new Vector3(...pose.position),
@@ -79,7 +82,14 @@ export function CameraRig({
     if (!rig) return;
     goalPos.current.set(...pose.position);
     goalTarget.current.set(...pose.target);
-    const k = reduced ? 1 : 1 - Math.exp(-Math.min(dt, 0.05) * 2.5);
+    if (snap !== seenSnap.current) {
+      seenSnap.current = snap;
+      rig.pos.copy(goalPos.current);
+      rig.target.copy(goalTarget.current);
+    }
+    const gap = rig.pos.distanceTo(goalPos.current);
+    const rate = gap > 40 ? 0.75 : 2.4;
+    const k = reduced ? 1 : 1 - Math.exp(-Math.min(dt, 0.05) * rate);
     rig.pos.lerp(goalPos.current, k);
     rig.target.lerp(goalTarget.current, k);
     if (!pausedRef.current) {

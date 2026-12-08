@@ -278,17 +278,29 @@ function Wellhead({
 }) {
   return (
     <group position={position}>
-      <mesh position={[0, 0.45, 0]}>
-        <cylinderGeometry args={[0.2, 0.26, 0.85, 8]} />
-        <meshStandardMaterial color="#d5dde3" metalness={0.65} roughness={0.32} transparent opacity={strength} />
+      <mesh position={[0, 0.55, 0]} castShadow>
+        <cylinderGeometry args={[0.22, 0.28, 1.05, 8]} />
+        <meshStandardMaterial color="#d5dde3" metalness={0.72} roughness={0.28} transparent opacity={strength} />
       </mesh>
-      <mesh position={[0, 1.05, 0]}>
-        <boxGeometry args={[0.62, 0.32, 0.38]} />
-        <meshStandardMaterial color={accent} roughness={0.45} transparent opacity={strength} />
+      <mesh position={[0, 1.25, 0]} castShadow>
+        <boxGeometry args={[0.7, 0.28, 0.42]} />
+        <meshStandardMaterial color={accent} roughness={0.4} metalness={0.2} transparent opacity={strength} />
       </mesh>
-      <mesh position={[0.42, 1.05, 0]} rotation={[0, 0, Math.PI / 2]}>
-        <cylinderGeometry args={[0.07, 0.07, 0.46, 6]} />
-        <meshStandardMaterial color="#eef2f4" metalness={0.7} roughness={0.28} transparent opacity={strength} />
+      <mesh position={[0, 1.62, 0]} castShadow>
+        <boxGeometry args={[0.48, 0.22, 0.48]} />
+        <meshStandardMaterial color="#e7eef2" metalness={0.6} roughness={0.3} transparent opacity={strength} />
+      </mesh>
+      <mesh position={[0.46, 1.25, 0]} rotation={[0, 0, Math.PI / 2]} castShadow>
+        <cylinderGeometry args={[0.07, 0.07, 0.55, 6]} />
+        <meshStandardMaterial color="#f2f5f7" metalness={0.75} roughness={0.25} transparent opacity={strength} />
+      </mesh>
+      <mesh position={[0, 1.25, 0.36]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+        <cylinderGeometry args={[0.06, 0.06, 0.4, 6]} />
+        <meshStandardMaterial color="#d7dee4" metalness={0.7} roughness={0.3} transparent opacity={strength} />
+      </mesh>
+      <mesh position={[-0.7, 0.35, 0.15]} rotation={[0, 0, Math.PI / 2]} castShadow>
+        <cylinderGeometry args={[0.05, 0.05, 1.1, 6]} />
+        <meshStandardMaterial color="#e0b15a" metalness={0.45} roughness={0.4} transparent opacity={strength} />
       </mesh>
     </group>
   );

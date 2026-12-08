@@ -12,6 +12,7 @@ import {
 } from "three";
 import type { StageFeatures } from "../types";
 import { CORES, LEASE, REGIONS, SEISMIC, terrainHeight } from "../world";
+import { useSurfaceMaps } from "./maps";
 
 export function Surface({ features, flowOn }: { features: StageFeatures; flowOn: boolean }) {
   return (
@@ -24,6 +25,7 @@ export function Surface({ features, flowOn }: { features: StageFeatures; flowOn:
       <Seismic strength={features.seismic} pad={features.pad} />
       <Cores strength={features.cores} pad={features.pad} />
       {features.rig > 0.2 && <Rig />}
+      {features.wellheads > 0.2 && <Flowlines />}
       {features.plant > 0.05 && <Plant strength={features.plant} flowOn={flowOn} />}
     </group>
   );
@@ -110,14 +112,9 @@ function Pad({ strength, reclaim }: { strength: number; reclaim: number }) {
   if (strength < 0.04 && reclaim < 0.04) return null;
   return (
     <group>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.08, -2]}>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.08, -2]} receiveShadow>
         <circleGeometry args={[11.5, 36]} />
-        <meshStandardMaterial
-          color={reclaim > 0.5 ? "#6d9a58" : "#8a8174"}
-          roughness={1}
-          transparent
-          opacity={Math.max(strength, reclaim * 0.85)}
-        />
+        <GravelMaterial tint={reclaim > 0.5 ? "#9dbe86" : "#ffffff"} opacity={Math.max(strength, reclaim * 0.85)} />
       </mesh>
       <mesh rotation={[-Math.PI / 2, 0.5, 0]} position={[-16, 0.07, 4]}>
         <planeGeometry args={[24, 2.3]} />
@@ -168,6 +165,36 @@ function Cores({ strength, pad }: { strength: number; pad: number }) {
   );
 }
 
+function GravelMaterial({ tint, opacity }: { tint: string; opacity: number }) {
+  const maps = useSurfaceMaps();
+  return (
+    <meshStandardMaterial
+      color={tint}
+      map={maps?.gravel.map}
+      normalMap={maps?.gravel.normalMap}
+      roughnessMap={maps?.gravel.roughnessMap}
+      roughness={1}
+      metalness={0.02}
+      transparent
+      opacity={opacity}
+    />
+  );
+}
+
+function SteelMaterial({ color = "#e4ebf0" }: { color?: string }) {
+  const maps = useSurfaceMaps();
+  return (
+    <meshStandardMaterial
+      color={color}
+      map={maps?.steel.map}
+      normalMap={maps?.steel.normalMap}
+      roughnessMap={maps?.steel.roughnessMap}
+      metalness={0.82}
+      roughness={maps ? 0.85 : 0.32}
+    />
+  );
+}
+
 function Rig() {
   const legs: [number, number][] = [
     [-1.15, -0.85],
@@ -186,37 +213,61 @@ function Rig() {
         <meshStandardMaterial color="#8d97a1" metalness={0.45} roughness={0.45} />
       </mesh>
       {legs.map(([x, z]) => (
-        <mesh key={`${x}${z}`} position={[x, 8.3, z]}>
-          <boxGeometry args={[0.16, 14.1, 0.16]} />
-          <meshStandardMaterial color="#c5d0d8" metalness={0.74} roughness={0.28} />
+        <mesh key={`${x}${z}`} position={[x, 8.3, z]} castShadow>
+          <boxGeometry args={[0.18, 14.2, 0.18]} />
+          <SteelMaterial />
         </mesh>
       ))}
+      <mesh position={[0, 8.2, 0.85]} rotation={[0, 0, 0.62]} castShadow>
+        <boxGeometry args={[0.07, 9.2, 0.07]} />
+        <SteelMaterial color="#c5d0d8" />
+      </mesh>
+      <mesh position={[0, 8.2, 0.85]} rotation={[0, 0, -0.62]} castShadow>
+        <boxGeometry args={[0.07, 9.2, 0.07]} />
+        <SteelMaterial color="#c5d0d8" />
+      </mesh>
+      <mesh position={[0, 8.2, -0.85]} rotation={[0, 0, 0.62]} castShadow>
+        <boxGeometry args={[0.07, 9.2, 0.07]} />
+        <SteelMaterial color="#c5d0d8" />
+      </mesh>
+      <mesh position={[0, 6.4, 0]} castShadow>
+        <boxGeometry args={[2.5, 0.12, 1.9]} />
+        <SteelMaterial color="#f0d7a4" />
+      </mesh>
       {Array.from({ length: 5 }, (_, index) => {
         const y = 2.5 + index * 2.5;
         return (
           <group key={y}>
-            <mesh position={[0, y, -0.85]}>
+            <mesh position={[0, y, -0.85]} castShadow>
               <boxGeometry args={[2.46, 0.08, 0.08]} />
-              <meshStandardMaterial color="#93a3b0" metalness={0.6} roughness={0.38} />
+              <SteelMaterial />
             </mesh>
-            <mesh position={[0, y, 0.85]}>
+            <mesh position={[0, y, 0.85]} castShadow>
               <boxGeometry args={[2.46, 0.08, 0.08]} />
-              <meshStandardMaterial color="#93a3b0" metalness={0.6} roughness={0.38} />
+              <SteelMaterial />
             </mesh>
-            <mesh position={[-1.15, y, 0]}>
+            <mesh position={[-1.15, y, 0]} castShadow>
               <boxGeometry args={[0.08, 0.08, 1.86]} />
-              <meshStandardMaterial color="#93a3b0" metalness={0.6} roughness={0.38} />
+              <SteelMaterial />
             </mesh>
-            <mesh position={[1.15, y, 0]}>
+            <mesh position={[1.15, y, 0]} castShadow>
               <boxGeometry args={[0.08, 0.08, 1.86]} />
-              <meshStandardMaterial color="#93a3b0" metalness={0.6} roughness={0.38} />
+              <SteelMaterial />
             </mesh>
           </group>
         );
       })}
-      <mesh position={[0, 15.45, 0]}>
+      <mesh position={[0, 15.45, 0]} castShadow>
         <boxGeometry args={[2.9, 0.38, 2.15]} />
-        <meshStandardMaterial color="#d5dee6" metalness={0.7} roughness={0.3} />
+        <SteelMaterial />
+      </mesh>
+      <mesh position={[-2.6, 0.55, 1.1]} rotation={[0, 0.3, Math.PI / 2]} castShadow>
+        <cylinderGeometry args={[0.18, 0.18, 2.4, 8]} />
+        <SteelMaterial color="#b9c3cb" />
+      </mesh>
+      <mesh position={[-2.6, 0.85, 1.1]} rotation={[0, 0.3, Math.PI / 2]} castShadow>
+        <cylinderGeometry args={[0.16, 0.16, 2.4, 8]} />
+        <SteelMaterial color="#c48a52" />
       </mesh>
       <mesh position={[0, 10, 0]}>
         <cylinderGeometry args={[0.08, 0.08, 6.2, 6]} />
@@ -231,6 +282,21 @@ function Rig() {
         <meshStandardMaterial color="#8a5a32" roughness={0.7} />
       </mesh>
       <pointLight position={[1.4, 2.2, 1.2]} color="#ffc48a" intensity={6} distance={14} />
+    </group>
+  );
+}
+
+function Flowlines() {
+  return (
+    <group>
+      <mesh position={[-8, 0.55, -8]} rotation={[0.4, 0.55, Math.PI / 2]} castShadow>
+        <cylinderGeometry args={[0.12, 0.12, 16, 8]} />
+        <SteelMaterial color="#d7dee4" />
+      </mesh>
+      <mesh position={[-4, 0.42, -5.2]} rotation={[0.15, 0.4, 0]} castShadow>
+        <cylinderGeometry args={[0.08, 0.08, 8, 6]} />
+        <SteelMaterial color="#e0b15a" />
+      </mesh>
     </group>
   );
 }

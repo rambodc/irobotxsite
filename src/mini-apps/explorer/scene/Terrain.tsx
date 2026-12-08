@@ -7,7 +7,7 @@ export function Terrain({ pad, reclaim, cutaway }: { pad: number; reclaim: numbe
   const geometry = useMemo(() => buildTerrain(pad, reclaim), [pad, reclaim]);
   useEffect(() => () => geometry.dispose(), [geometry]);
   return (
-    <mesh geometry={geometry}>
+    <mesh geometry={geometry} receiveShadow>
       <meshStandardMaterial
         vertexColors
         roughness={0.94}

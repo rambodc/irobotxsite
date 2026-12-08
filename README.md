@@ -27,7 +27,7 @@ Public pages: `/`, `/about`, `/contact`, `/explorer`. Authentication: `/signin`,
 
 ## Oil Sands Well Explorer
 
-`/explorer` is a public desktop 3D tour of an Alberta oil sands SAGD well. It is not part of the signed-in portal. Narrow screens and touch-only devices get a short reading list instead of the model. The 3D bundle is a separate lazy import (`src/mini-apps/explorer/scene/`), so the rest of the site does not load it.
+`/explorer` is a public desktop 3D tour of an Alberta oil sands SAGD well. It opens on Esri World Imagery of the Athabasca region (Fort McMurray and Christina Lake, attributed on screen), then flies down to a sketched well pad. Narrow screens and touch-only devices get a short reading list instead of the model. The 3D bundle, sky, and textures are a separate lazy import (`src/mini-apps/explorer/scene/`), so the rest of the site does not load them. A future Grok assistant is noted in `src/mini-apps/explorer/ask.ts` and would run only through a server-side function.
 
 Stages register themselves in `src/mini-apps/explorer/stages/` and are imported from `stages/index.ts`. Each module describes a camera, hotspot anchors, which tools to show, and feature flags the shared scene already knows how to draw. A new stage that fits those flags is a new module plus placeholder copy. A new visual needs a feature flag and a scene component. Tools register in `src/mini-apps/explorer/tools/` and are listed by id on the stages that show them.
 

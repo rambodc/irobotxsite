@@ -6,7 +6,8 @@ import HomeExperience from "./home3d/HomeExperience";
 import AboutPage from "./site/AboutPage";
 import ContactPage from "./site/ContactPage";
 const Portal = lazy(() => import("./Portal"));
-const publicPaths = ["/", "/about", "/contact"];
+const Explorer = lazy(() => import("./mini-apps/explorer/ExplorerApp"));
+const publicPaths = ["/", "/about", "/contact", "/explorer"];
 export function Link({
   to,
   children,
@@ -432,6 +433,12 @@ export default function App() {
           key={path.startsWith("/portal") ? "workspace" : path}
           path={path}
         />
+      </Suspense>
+    );
+  if (path === "/explorer")
+    return (
+      <Suspense fallback={<main className="route-loading">Opening the well explorer…</main>}>
+        <Explorer />
       </Suspense>
     );
   if (path === "/")

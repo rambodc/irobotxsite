@@ -55,6 +55,13 @@ export default function AboutPage() {
             <h2 id={`${ind.id}-title`}>{ind.name}</h2>
             <p className="s-line">{ind.headline}</p>
             <p>{ind.text}</p>
+            {ind.id === "oil-gas" && (
+              <p>
+                <Link to="/explorer" className="s-link">
+                  Oil Sands Well Explorer <ArrowUpRight size={15} aria-hidden="true" />
+                </Link>
+              </p>
+            )}
             {ind.points && (
               <ul>
                 {ind.points.map((pt) => (

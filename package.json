@@ -15,6 +15,7 @@
     "deploy": "npm run build && firebase deploy --only hosting",
     "test:backend": "npm test --prefix functions",
     "assets": "node scripts/image-assets.mjs",
+    "seed:explorer": "node scripts/seed-explorer.mjs",
     "test:trading": "vitest run --config vitest.trading.config.ts",
     "test:trading:integration": "firebase emulators:exec --project demo-irobotx --only auth,firestore,functions \"node --test tests/trading.integration.mjs\""
   },

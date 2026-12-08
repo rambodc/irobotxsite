@@ -1,0 +1,497 @@
+html.ex-lock,
+html.ex-lock body {
+  overflow: hidden;
+  height: 100%;
+  background: #071018;
+}
+
+.ex-app,
+.ex-gate {
+  position: fixed;
+  inset: 0;
+  color: #eef5ff;
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+}
+
+.ex-app {
+  background: #8ea4a6;
+}
+
+.ex-stage,
+.ex-canvas,
+.ex-hotspots {
+  position: absolute;
+  inset: 0;
+}
+
+.ex-canvas {
+  z-index: 0;
+}
+
+.ex-canvas canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.ex-hotspots {
+  z-index: 2;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.ex-hotspot {
+  position: absolute;
+  left: 0;
+  top: 0;
+  visibility: hidden;
+  pointer-events: auto;
+  border: 1px solid rgba(255, 244, 220, 0.45);
+  background: rgba(12, 22, 32, 0.78);
+  color: #fff8ec;
+  border-radius: 999px;
+  padding: 6px 10px 6px 22px;
+  font: 600 12px/1.2 Inter, ui-sans-serif, system-ui, sans-serif;
+  letter-spacing: 0.01em;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+}
+
+.ex-hotspot::before {
+  content: "";
+  position: absolute;
+  left: 8px;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ffb15a;
+  transform: translateY(-50%);
+  box-shadow: 0 0 8px #ffb15a;
+}
+
+.ex-boot {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  transform: translate(-50%, -50%);
+  z-index: 1;
+  margin: 0;
+  padding: 12px 16px;
+  border-radius: 999px;
+  background: rgba(7, 16, 28, 0.72);
+  color: #d5e6f8;
+  letter-spacing: 0.04em;
+}
+
+.ex-top,
+.ex-progress,
+.ex-card,
+.ex-side,
+.ex-scale {
+  position: absolute;
+  z-index: 3;
+}
+
+.ex-top {
+  top: 14px;
+  left: 16px;
+  right: 16px;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  min-height: 44px;
+}
+
+.ex-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.45);
+}
+
+.ex-title {
+  margin: 0;
+  font-size: 14px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #f4fbff;
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.55);
+}
+
+.ex-account {
+  margin-left: auto;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-size: 13px;
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: rgba(7, 16, 28, 0.62);
+  border: 1px solid rgba(198, 220, 240, 0.18);
+  backdrop-filter: blur(12px);
+}
+
+.ex-account a {
+  color: #d7ecff;
+}
+
+.ex-save {
+  color: #c6ff9e;
+}
+
+.ex-progress {
+  top: 68px;
+  left: 16px;
+  right: 16px;
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ex-progress li {
+  flex: 1;
+  min-width: 0;
+}
+
+.ex-progress button {
+  width: 100%;
+  text-align: left;
+  border: 0;
+  border-top: 2px solid rgba(255, 255, 255, 0.28);
+  background: transparent;
+  color: #f7fbff;
+  padding: 8px 2px 0;
+  font-size: 12px;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.65);
+}
+
+.ex-progress button[aria-current="step"] {
+  border-top-color: #ffb15a;
+  color: #fff;
+}
+
+.ex-num {
+  display: block;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.08em;
+  opacity: 0.8;
+}
+
+.ex-name {
+  display: none;
+}
+
+.ex-card,
+.ex-info,
+.ex-ask,
+.ex-tools {
+  background: rgba(7, 16, 28, 0.78);
+  border: 1px solid rgba(198, 220, 240, 0.18);
+  border-radius: 18px;
+  backdrop-filter: blur(16px);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.28);
+}
+
+.ex-card {
+  left: 16px;
+  bottom: 16px;
+  width: min(390px, calc(100% - 360px));
+  max-height: calc(100% - 150px);
+  overflow: auto;
+  padding: 18px 18px 16px;
+}
+
+.ex-kicker {
+  margin: 0 0 6px;
+  font: 600 11px/1.2 ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #ffd7a8;
+}
+
+.ex-card h1,
+.ex-info h2,
+.ex-ask h2 {
+  margin: 0 0 8px;
+  font-size: 28px;
+  font-weight: 560;
+  letter-spacing: -0.03em;
+}
+
+.ex-card p,
+.ex-info p,
+.ex-ask p,
+.ex-hint {
+  margin: 0 0 10px;
+  color: #d5e2ef;
+  font-size: 14.5px;
+  line-height: 1.45;
+}
+
+.ex-steps {
+  margin: 0 0 12px;
+  padding-left: 18px;
+  color: #edf4fb;
+  font-size: 13.5px;
+}
+
+.ex-steps li + li {
+  margin-top: 4px;
+}
+
+.ex-tour {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.ex-tour button,
+.ex-tool,
+.ex-steer button,
+.ex-methods button,
+.ex-info button,
+.ex-text {
+  border-radius: 999px;
+  border: 1px solid rgba(198, 220, 240, 0.24);
+  background: rgba(255, 255, 255, 0.04);
+  color: #f4f8ff;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+
+.ex-tour button:disabled {
+  opacity: 0.4;
+}
+
+.ex-tool-primary,
+.ex-tour button[aria-label="Next stage"] {
+  background: #f0a14a;
+  color: #1b1208;
+  border-color: transparent;
+  font-weight: 650;
+}
+
+.ex-tool-primary.is-on {
+  background: #ffd7a4;
+}
+
+.ex-text {
+  background: transparent;
+  padding-left: 0;
+  border: 0;
+  color: #c5e4ff;
+}
+
+.ex-side {
+  right: 16px;
+  top: 118px;
+  bottom: 16px;
+  width: min(320px, 32vw);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.ex-side > * {
+  pointer-events: auto;
+}
+
+.ex-tools {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ex-tool {
+  width: 100%;
+  text-align: left;
+}
+
+.ex-tool-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ex-tool-readout {
+  margin: 0;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #ffd7a8;
+}
+
+.ex-tool-hint {
+  display: block;
+  font-weight: 500;
+  font-size: 11px;
+  opacity: 0.75;
+}
+
+.ex-steer,
+.ex-methods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ex-methods button[aria-pressed="true"],
+.ex-steer button:hover,
+.ex-tool[aria-pressed="true"] {
+  border-color: #ffb15a;
+}
+
+.ex-slider {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+}
+
+.ex-slider input {
+  width: 100%;
+  accent-color: #ffb15a;
+}
+
+.ex-ask,
+.ex-info {
+  margin-top: auto;
+  padding: 14px;
+}
+
+.ex-ask h2,
+.ex-info h2 {
+  font-size: 18px;
+}
+
+.ex-ask label,
+.ex-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  color: #b7c9da;
+}
+
+.ex-ask input,
+.ex-notes textarea {
+  width: 100%;
+  border-radius: 12px;
+  border: 1px solid rgba(198, 220, 240, 0.2);
+  background: rgba(0, 0, 0, 0.25);
+  color: #f4f8ff;
+  padding: 8px 10px;
+}
+
+.ex-notes {
+  margin-top: 8px;
+}
+
+.ex-notes textarea {
+  min-height: 64px;
+  resize: vertical;
+}
+
+.ex-info button {
+  margin-top: 8px;
+}
+
+.ex-scale {
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  margin: 0;
+  max-width: min(720px, calc(100% - 420px));
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(7, 16, 28, 0.62);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-align: center;
+  color: rgba(255, 255, 255, 0.88);
+  pointer-events: none;
+}
+
+.ex-gate {
+  overflow: auto;
+  background:
+    radial-gradient(ellipse 50% 40% at 70% 10%, rgba(72, 152, 255, 0.18), transparent 70%),
+    #071018;
+}
+
+.ex-gate-card {
+  width: min(720px, calc(100% - 40px));
+  margin: 48px auto 64px;
+}
+
+.ex-gate h1 {
+  margin: 0 0 12px;
+  font-size: clamp(36px, 8vw, 64px);
+  font-weight: 520;
+  letter-spacing: -0.04em;
+  line-height: 0.98;
+}
+
+.ex-gate-lead {
+  max-width: 46ch;
+  color: #c5d4e4;
+  font-size: 17px;
+  line-height: 1.5;
+}
+
+.ex-gate-stages {
+  list-style: none;
+  margin: 28px 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.ex-gate-stages li {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid rgba(198, 220, 240, 0.14);
+}
+
+.ex-gate-stages span {
+  font-variant-numeric: tabular-nums;
+  color: #ffd7a8;
+  letter-spacing: 0.08em;
+}
+
+.ex-gate-stages p {
+  margin: 4px 0 0;
+  color: #b7c6d6;
+}
+
+.ex-text-link {
+  color: #c5e4ff;
+}
+
+@media (min-width: 1280px) {
+  .ex-name {
+    display: block;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+@media (max-height: 760px) {
+  .ex-card h1 {
+    font-size: 22px;
+  }
+  .ex-steps {
+    display: none;
+  }
+}

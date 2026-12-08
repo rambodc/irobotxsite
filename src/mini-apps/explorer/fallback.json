@@ -1,0 +1,182 @@
+{
+  "land": {
+    "title": "Land & lease",
+    "kicker": "Stage 1",
+    "caption": "A project starts as a patch of land: a region, a lease outline, and permission to look more closely.",
+    "detail": "Before anyone drills, the land is chosen and the right to explore it is requested. The regions and the lease in this view are a sketch, not a real map or a real licence.",
+    "steps": [
+      "Look across the oil sands regions",
+      "Mark a lease boundary",
+      "Ask for permission to explore",
+      "Plan how people and equipment will reach the site"
+    ],
+    "hotspots": [
+      {
+        "id": "athabasca",
+        "title": "Athabasca",
+        "body": "One of Alberta’s three oil sands regions. This satellite view sits inside it."
+      },
+      {
+        "id": "cold-lake",
+        "title": "Cold Lake",
+        "body": "A neighbouring oil sands region, shown so the lease has a place among the others."
+      },
+      {
+        "id": "peace-river",
+        "title": "Peace River",
+        "body": "The third region in this overview. Distances on this terrain are a sketch."
+      },
+      {
+        "id": "lease",
+        "title": "Lease boundary",
+        "body": "The outline is the land a project would be allowed to work on. This boundary is a placeholder."
+      }
+    ]
+  },
+  "explore": {
+    "title": "Exploration & site prep",
+    "kicker": "Stage 2",
+    "caption": "Crews study what is underground, then clear only what they need and build a pad.",
+    "detail": "Seismic lines and core holes are how a team learns the rock before committing to a well. The pad is the flat workspace the rig will stand on.",
+    "steps": [
+      "Run seismic lines across the lease",
+      "Drill a few core holes",
+      "Clear a small area of forest",
+      "Build the well pad"
+    ],
+    "hotspots": [
+      {
+        "id": "seismic",
+        "title": "Seismic lines",
+        "body": "A stand-in for surveys that send sound into the ground and listen for the layers that bounce it back."
+      },
+      {
+        "id": "core",
+        "title": "Core holes",
+        "body": "A core is a narrow sample of rock, used to check what the survey suggested."
+      },
+      {
+        "id": "pad",
+        "title": "Well pad",
+        "body": "A flat gravel surface for the rig and, later, the wellheads."
+      }
+    ]
+  },
+  "drill": {
+    "title": "Drilling",
+    "kicker": "Stage 3",
+    "caption": "A rig drills down, turns, and runs sideways. A SAGD pair is two wells, one above the other.",
+    "detail": "Hold the drill control to place the pair yourself. The upper well will carry steam. The lower well will collect oil. In the reservoir they stay about 5 metres apart.",
+    "steps": [
+      "Drill the vertical section",
+      "Build the curve",
+      "Run the horizontal section",
+      "Keep the injector about 5 metres above the producer"
+    ],
+    "hotspots": [
+      {
+        "id": "rig",
+        "title": "Drilling rig",
+        "body": "The mast raises and lowers the drill string. This rig is a simple stand-in."
+      },
+      {
+        "id": "well-pair",
+        "title": "SAGD well pair",
+        "body": "Two wells drilled as a matched set. The injector sits above the producer, about 5 metres apart in the reservoir."
+      },
+      {
+        "id": "layers",
+        "title": "Rock layers",
+        "body": "A stylized cutaway: overburden, a caprock seal, the bitumen-bearing sand, and the base beneath it."
+      }
+    ]
+  },
+  "complete": {
+    "title": "Completion",
+    "kicker": "Stage 4",
+    "caption": "The horizontal sections get liners so sand stays put, and the surface gets wellheads.",
+    "detail": "Completion is how a drilled hole becomes a well you can use. A liner with openings runs along the horizontal section. Valves at the surface are the wellhead.",
+    "steps": [
+      "Run liners along the horizontal wells",
+      "Keep the reservoir sand out of the well",
+      "Install the wellheads",
+      "Connect the pair to the surface equipment"
+    ],
+    "hotspots": [
+      {
+        "id": "liner",
+        "title": "Liner",
+        "body": "A pipe with openings along the horizontal section. Oil can enter. Loose sand is held back."
+      },
+      {
+        "id": "wellhead",
+        "title": "Wellhead",
+        "body": "The valves and fittings at the surface, one for each well in the pair."
+      }
+    ]
+  },
+  "produce": {
+    "title": "Production",
+    "kicker": "Stage 5",
+    "caption": "Steam goes down the upper well. Oil warms, moves, and drains into the lower well.",
+    "detail": "Turn the steam on, then scrub the years to watch a chamber grow between the wells. The other methods are placeholders: the picture and the caption change, the rocks stay the same.",
+    "steps": [
+      "Send steam down the injector",
+      "Let a warm chamber grow in the sand",
+      "Drain oil to the producer",
+      "Lift oil and water to the surface plant"
+    ],
+    "hotspots": [
+      {
+        "id": "chamber",
+        "title": "Steam chamber",
+        "body": "The warm zone that spreads through the sand between the wells. In this sketch it grows as you move through the years."
+      },
+      {
+        "id": "producer",
+        "title": "Producer",
+        "body": "The lower well. Warmed oil and condensed water drain toward it."
+      },
+      {
+        "id": "injector",
+        "title": "Injector",
+        "body": "The upper well. Steam enters the reservoir here, about 5 metres above the producer."
+      }
+    ],
+    "methods": {
+      "steam": "Steam goes down the upper well. A warm chamber grows, and oil drains to the lower well.",
+      "solvent": "Solvent can travel with the steam. The chamber is drawn a little wider to suggest that difference.",
+      "css": "Cyclic steam uses one well in turns: inject, wait, then produce. Shown here as a single heated zone.",
+      "electric": "Electric heating warms the sand from the well itself. Shown as a cooler glow, without a steam chamber."
+    }
+  },
+  "reclaim": {
+    "title": "Surface plant & reclamation",
+    "kicker": "Stage 6",
+    "caption": "Steam is made on site, water is cleaned and used again, and the land is put back.",
+    "detail": "The surface plant boils water into steam, separates oil from water, and recycles the water it can. When a project is finished, the pad comes out and the forest is replanted. This view shows that idea, not a finished design.",
+    "steps": [
+      "Make steam for the wells",
+      "Separate oil from water",
+      "Recycle water for more steam",
+      "Remove the pad and replant the land"
+    ],
+    "hotspots": [
+      {
+        "id": "steam-plant",
+        "title": "Steam plant",
+        "body": "Boilers turn water into the steam the wells use. The building here is a placeholder."
+      },
+      {
+        "id": "water",
+        "title": "Water treatment",
+        "body": "Water that comes back with the oil is cleaned so it can be used again."
+      },
+      {
+        "id": "land",
+        "title": "Reclamation",
+        "body": "The gravel pad gives way to soil and young trees. The work continues after the wells stop."
+      }
+    ]
+  }
+}

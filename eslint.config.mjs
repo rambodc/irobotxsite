@@ -33,6 +33,15 @@ const eslintConfig = defineConfig([
     },
   },
   { files: ["src/Scene.tsx"], rules: { "react/no-unknown-property": "off" } },
+  {
+    files: ["src/mini-apps/explorer/scene/**"],
+    rules: {
+      "react/no-unknown-property": "off",
+      "react-hooks/immutability": "off",
+      "react-hooks/purity": "off",
+      "react-hooks/refs": "off",
+    },
+  },
 ]);
 
 export default eslintConfig;

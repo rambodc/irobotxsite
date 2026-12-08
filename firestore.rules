@@ -1,2 +1,101 @@
 rules_version = '2';
-service cloud.firestore { match /databases/{database}/documents { match /{document=**} { allow read, write: if false; } } }
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isStage(id) {
+      return id in ['land', 'explore', 'drill', 'complete', 'produce', 'reclaim'];
+    }
+    function isActiveAdmin() {
+      return request.auth != null
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active';
+    }
+    function text(value, max) {
+      return value is string && value.size() > 0 && value.size() <= max;
+    }
+    function stepList(value) {
+      return value is list && value.size() <= 6
+        && (value.size() < 1 || text(value[0], 160))
+        && (value.size() < 2 || text(value[1], 160))
+        && (value.size() < 3 || text(value[2], 160))
+        && (value.size() < 4 || text(value[3], 160))
+        && (value.size() < 5 || text(value[4], 160))
+        && (value.size() < 6 || text(value[5], 160));
+    }
+    function hotspot(value) {
+      return value is map
+        && value.keys().hasOnly(['id', 'title', 'body'])
+        && text(value.id, 40)
+        && text(value.title, 80)
+        && text(value.body, 500);
+    }
+    function hotspotList(value) {
+      return value is list && value.size() <= 6
+        && (value.size() < 1 || hotspot(value[0]))
+        && (value.size() < 2 || hotspot(value[1]))
+        && (value.size() < 3 || hotspot(value[2]))
+        && (value.size() < 4 || hotspot(value[3]))
+        && (value.size() < 5 || hotspot(value[4]))
+        && (value.size() < 6 || hotspot(value[5]));
+    }
+    function methodMap(value) {
+      return value is map
+        && value.keys().hasOnly(['steam', 'solvent', 'css', 'electric'])
+        && (!('steam' in value) || text(value.steam, 280))
+        && (!('solvent' in value) || text(value.solvent, 280))
+        && (!('css' in value) || text(value.css, 280))
+        && (!('electric' in value) || text(value.electric, 280));
+    }
+    function validContent() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['title', 'kicker', 'caption', 'detail', 'steps', 'hotspots', 'methods'])
+        && text(data.title, 80)
+        && text(data.kicker, 48)
+        && text(data.caption, 360)
+        && text(data.detail, 700)
+        && stepList(data.steps)
+        && hotspotList(data.hotspots)
+        && (!('methods' in data) || methodMap(data.methods));
+    }
+    function validState() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['stage', 'paused', 'cutaway', 'method', 'year', 'drill', 'steer', 'flowOn', 'notes', 'updatedAt'])
+        && isStage(data.stage)
+        && data.paused is bool
+        && data.cutaway is bool
+        && data.method in ['steam', 'solvent', 'css', 'electric']
+        && data.year is int
+        && data.year >= 0
+        && data.year <= 10
+        && data.drill is number
+        && data.drill >= 0
+        && data.drill <= 1
+        && data.steer is number
+        && data.steer >= -1
+        && data.steer <= 1
+        && data.flowOn is bool
+        && data.notes is string
+        && data.notes.size() <= 2000
+        && data.updatedAt == request.time;
+    }
+
+    // Public tour copy. Reads are open. Writes are active administrators only, and only the six stage ids.
+    match /explorer/{stageId} {
+      allow get: if isStage(stageId);
+      allow list: if false;
+      allow create, update: if isActiveAdmin() && isStage(stageId) && validContent();
+      allow delete: if false;
+    }
+
+    // One saved place per signed-in user. The owner can read and replace it. Nobody else can.
+    match /users/{userId}/explorer/state {
+      allow get: if request.auth != null && request.auth.uid == userId;
+      allow list: if false;
+      allow create, update: if request.auth != null && request.auth.uid == userId && validState();
+      allow delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

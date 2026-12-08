@@ -1,0 +1,383 @@
+import { useLayoutEffect, useMemo, useRef, type RefObject } from "react";
+import { useFrame } from "@react-three/fiber";
+import {
+  AdditiveBlending,
+  CylinderGeometry,
+  InstancedMesh,
+  Mesh,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  Object3D,
+  Quaternion,
+  SphereGeometry,
+  Vector3,
+} from "three";
+import type { MethodId, StageFeatures } from "../types";
+import {
+  BUILD_X,
+  INJECTOR_Y,
+  LATERAL,
+  PRODUCER_Y,
+  sampleWell,
+  terrainHeight,
+  type WellId,
+} from "../world";
+
+type Props = {
+  features: StageFeatures;
+  cutaway: boolean;
+  steer: number;
+  drillRef: RefObject<number>;
+  method: MethodId;
+  year: number;
+  flowOn: boolean;
+};
+
+export function Subsurface({ features, cutaway, steer, drillRef, method, year, flowOn }: Props) {
+  return (
+    <group>
+      {cutaway && <Strata />}
+      {cutaway && features.wells !== "off" && (
+        <group>
+          <WellTube
+            which="producer"
+            color="#ff8c38"
+            emissive="#ff5a12"
+            radius={0.18}
+            steer={steer}
+            mode={features.wells}
+            drillRef={drillRef}
+          />
+          <WellTube
+            which="injector"
+            color="#ffd27a"
+            emissive="#ffb03a"
+            radius={0.15}
+            steer={steer}
+            mode={features.wells}
+            drillRef={drillRef}
+          />
+        </group>
+      )}
+      {cutaway && features.liner > 0.05 && <Liners strength={features.liner} />}
+      {features.wellheads > 0.05 && <Wellheads strength={features.wellheads} />}
+      {cutaway && features.chamber > 0 && (
+        <Recovery method={method} year={year} flowOn={flowOn} />
+      )}
+    </group>
+  );
+}
+
+function Strata() {
+  return (
+    <group>
+      <Slab top={-0.15} bottom={-5.3} color="#6b5344" emissive="#2a1c14" intensity={0.12} opacity={0.78} order={1} />
+      <Slab top={-5.3} bottom={-8.45} color="#3c5162" emissive="#16324d" intensity={0.4} opacity={0.8} order={2} />
+      <Slab top={-8.45} bottom={-14.5} color="#e3943a" emissive="#ff7418" intensity={0.95} opacity={0.5} order={3} />
+      <Slab top={-14.5} bottom={-21.5} color="#171c22" emissive="#05070a" intensity={0.05} opacity={0.9} order={1} />
+      <mesh position={[14, -11.5, 0.2]} renderOrder={4}>
+        <planeGeometry args={[62, 6]} />
+        <meshBasicMaterial
+          color="#ff9a3a"
+          transparent
+          opacity={0.28}
+          depthWrite={false}
+          blending={AdditiveBlending}
+        />
+      </mesh>
+    </group>
+  );
+}
+
+function Slab({
+  top,
+  bottom,
+  color,
+  emissive,
+  intensity,
+  opacity,
+  order,
+}: {
+  top: number;
+  bottom: number;
+  color: string;
+  emissive: string;
+  intensity: number;
+  opacity: number;
+  order: number;
+}) {
+  const height = top - bottom;
+  return (
+    <mesh position={[14, (top + bottom) / 2, -18]} renderOrder={order}>
+      <boxGeometry args={[62, height, 36.3]} />
+      <meshStandardMaterial
+        color={color}
+        emissive={emissive}
+        emissiveIntensity={intensity}
+        transparent
+        opacity={opacity}
+        roughness={0.8}
+        metalness={0.04}
+        depthWrite={false}
+      />
+    </mesh>
+  );
+}
+
+function WellTube({
+  which,
+  color,
+  emissive,
+  radius,
+  steer,
+  mode,
+  drillRef,
+}: {
+  which: WellId;
+  color: string;
+  emissive: string;
+  radius: number;
+  steer: number;
+  mode: StageFeatures["wells"];
+  drillRef: RefObject<number>;
+}) {
+  const solid = useRef<InstancedMesh>(null);
+  const ghost = useRef<InstancedMesh>(null);
+  const bit = useRef<Mesh>(null);
+  const steps = 72;
+  const samples = useMemo(() => sampleWell(which, steer, steps), [which, steer]);
+  const segments = steps - 1;
+  const geometry = useMemo(() => new CylinderGeometry(radius, radius, 1, 6), [radius]);
+  const solidMat = useMemo(
+    () =>
+      new MeshStandardMaterial({
+        color,
+        emissive,
+        emissiveIntensity: mode === "faint" ? 0.25 : 0.85,
+        roughness: 0.35,
+        metalness: 0.25,
+        transparent: mode === "faint",
+        opacity: mode === "faint" ? 0.35 : 1,
+      }),
+    [color, emissive, mode],
+  );
+  const ghostMat = useMemo(
+    () =>
+      new MeshStandardMaterial({
+        color,
+        emissive,
+        emissiveIntensity: 0.2,
+        transparent: true,
+        opacity: 0.4,
+        depthWrite: false,
+      }),
+    [color, emissive],
+  );
+
+  useLayoutEffect(() => {
+    writeSegments(solid.current, samples, segments);
+    writeSegments(ghost.current, samples, segments);
+    if (solid.current) solid.current.count = 0;
+    if (bit.current) bit.current.visible = false;
+  }, [samples, segments]);
+
+  useFrame(() => {
+    const mesh = solid.current;
+    if (!mesh) return;
+    const reveal = mode === "drill" ? (drillRef.current ?? 0) : 1;
+    const next = Math.max(0, Math.min(segments, Math.round(reveal * segments)));
+    if (mesh.count !== next) mesh.count = next;
+    const marker = bit.current;
+    if (!marker) return;
+    const index = Math.min(steps - 1, Math.floor(reveal * (steps - 1)));
+    marker.position.set(samples[index * 3], samples[index * 3 + 1], samples[index * 3 + 2]);
+    marker.visible = mode === "drill" && which === "producer" && reveal > 0.02 && reveal < 0.995;
+  });
+
+  return (
+    <group>
+      {mode === "drill" && (
+        <instancedMesh ref={ghost} args={[geometry, ghostMat, segments]} frustumCulled={false} />
+      )}
+      <instancedMesh ref={solid} args={[geometry, solidMat, segments]} frustumCulled={false} />
+      <mesh ref={bit}>
+        <sphereGeometry args={[0.42, 12, 10]} />
+        <meshBasicMaterial color="#fff1c9" />
+      </mesh>
+    </group>
+  );
+}
+
+function writeSegments(mesh: InstancedMesh | null, samples: Float32Array, segments: number) {
+  if (!mesh) return;
+  const up = new Vector3(0, 1, 0);
+  const direction = new Vector3();
+  const midpoint = new Vector3();
+  const quaternion = new Quaternion();
+  const dummy = new Object3D();
+  for (let index = 0; index < segments; index++) {
+    const ax = samples[index * 3];
+    const ay = samples[index * 3 + 1];
+    const az = samples[index * 3 + 2];
+    const bx = samples[(index + 1) * 3];
+    const by = samples[(index + 1) * 3 + 1];
+    const bz = samples[(index + 1) * 3 + 2];
+    direction.set(bx - ax, by - ay, bz - az);
+    const length = direction.length() || 0.001;
+    midpoint.set((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2);
+    direction.multiplyScalar(1 / length);
+    quaternion.setFromUnitVectors(up, direction);
+    dummy.position.copy(midpoint);
+    dummy.quaternion.copy(quaternion);
+    dummy.scale.set(1, length, 1);
+    dummy.updateMatrix();
+    mesh.setMatrixAt(index, dummy.matrix);
+  }
+  mesh.instanceMatrix.needsUpdate = true;
+  mesh.count = segments;
+}
+
+function Liners({ strength }: { strength: number }) {
+  return (
+    <group>
+      <mesh position={[BUILD_X + LATERAL / 2, PRODUCER_Y, -0.65]} rotation={[0, 0, Math.PI / 2]}>
+        <cylinderGeometry args={[0.32, 0.32, LATERAL, 8, 1, true]} />
+        <meshBasicMaterial color="#d9f6ff" wireframe transparent opacity={0.8 * strength} />
+      </mesh>
+      <mesh position={[BUILD_X + LATERAL / 2, INJECTOR_Y, -0.65]} rotation={[0, 0, Math.PI / 2]}>
+        <cylinderGeometry args={[0.26, 0.26, LATERAL, 8, 1, true]} />
+        <meshBasicMaterial color="#ffe3b0" wireframe transparent opacity={0.7 * strength} />
+      </mesh>
+    </group>
+  );
+}
+
+function Wellheads({ strength }: { strength: number }) {
+  const heads: [number, string][] = [
+    [-2.55, "#c24b34"],
+    [-1.65, "#e0a15a"],
+  ];
+  return (
+    <group>
+      {heads.map(([z, accent]) => {
+        const y = terrainHeight(0, z, 1);
+        return <Wellhead key={z} position={[0, y, z]} accent={accent} strength={strength} />;
+      })}
+    </group>
+  );
+}
+
+function Wellhead({
+  position,
+  accent,
+  strength,
+}: {
+  position: [number, number, number];
+  accent: string;
+  strength: number;
+}) {
+  return (
+    <group position={position}>
+      <mesh position={[0, 0.45, 0]}>
+        <cylinderGeometry args={[0.2, 0.26, 0.85, 8]} />
+        <meshStandardMaterial color="#d5dde3" metalness={0.65} roughness={0.32} transparent opacity={strength} />
+      </mesh>
+      <mesh position={[0, 1.05, 0]}>
+        <boxGeometry args={[0.62, 0.32, 0.38]} />
+        <meshStandardMaterial color={accent} roughness={0.45} transparent opacity={strength} />
+      </mesh>
+      <mesh position={[0.42, 1.05, 0]} rotation={[0, 0, Math.PI / 2]}>
+        <cylinderGeometry args={[0.07, 0.07, 0.46, 6]} />
+        <meshStandardMaterial color="#eef2f4" metalness={0.7} roughness={0.28} transparent opacity={strength} />
+      </mesh>
+    </group>
+  );
+}
+
+function Recovery({ method, year, flowOn }: { method: MethodId; year: number; flowOn: boolean }) {
+  const chamber = useRef<Mesh>(null);
+  const glow = useRef(0);
+  const drops = useRef<InstancedMesh>(null);
+  const dummy = useMemo(() => new Object3D(), []);
+  const dropCount = 28;
+  const dropGeo = useMemo(() => new SphereGeometry(1, 6, 6), []);
+  const dropMat = useMemo(() => new MeshBasicMaterial({ color: "#6a3a16" }), []);
+  useLayoutEffect(() => {
+    if (drops.current) drops.current.count = 0;
+    if (chamber.current) chamber.current.scale.setScalar(0.001);
+  }, []);
+  useFrame(({ clock }, dt) => {
+    const goal = flowOn ? Math.max(0.04, year / 10) : 0;
+    glow.current += (goal - glow.current) * (1 - Math.exp(-Math.min(dt, 0.05) * 2.4));
+    const mesh = chamber.current;
+    if (mesh) {
+      const amount = glow.current;
+      if (method === "electric") {
+        mesh.visible = amount > 0.02;
+        mesh.position.set(BUILD_X + LATERAL / 2, PRODUCER_Y, -0.65);
+        mesh.scale.set(LATERAL * 0.5, 0.28, 0.28);
+        const material = mesh.material as MeshStandardMaterial;
+        material.color.set("#7ec8ff");
+        material.emissive.set("#3aa0ff");
+      } else if (method === "css") {
+        mesh.visible = amount > 0.02;
+        mesh.position.set(0.4, -6.2, -2);
+        mesh.scale.setScalar(0.6 + amount * 5.2);
+        const material = mesh.material as MeshStandardMaterial;
+        material.color.set("#ffb15e");
+        material.emissive.set("#ff7a22");
+      } else {
+        mesh.visible = amount > 0.02;
+        const width = (method === "solvent" ? 16 : 14) * amount + 1.2;
+        mesh.position.set(BUILD_X + width * 0.32, (PRODUCER_Y + INJECTOR_Y) / 2, -0.65);
+        mesh.scale.set(width, 0.85 + amount * 2.3, 1.3 + amount * 3.6);
+        const material = mesh.material as MeshStandardMaterial;
+        material.color.set(method === "solvent" ? "#d7c2ff" : "#ffb15e");
+        material.emissive.set(method === "solvent" ? "#9a78e0" : "#ff7418");
+      }
+    }
+    const field = drops.current;
+    if (!field) return;
+    const show = flowOn && (method === "steam" || method === "solvent");
+    const t = clock.elapsedTime;
+    for (let index = 0; index < dropCount; index++) {
+      const along = (index / dropCount + t * 0.03) % 1;
+      const fall = (t * 0.35 + index * 0.17) % 1;
+      const reach = Math.max(0.15, glow.current);
+      dummy.position.set(
+        BUILD_X + along * LATERAL * reach,
+        INJECTOR_Y + (PRODUCER_Y - INJECTOR_Y) * fall,
+        -0.65,
+      );
+      dummy.scale.setScalar(show ? 0.14 : 0.0001);
+      dummy.updateMatrix();
+      field.setMatrixAt(index, dummy.matrix);
+    }
+    field.count = show ? dropCount : 0;
+    field.instanceMatrix.needsUpdate = true;
+  });
+  return (
+    <group>
+      <mesh ref={chamber} renderOrder={6}>
+        <sphereGeometry args={[1, 28, 18]} />
+        <meshStandardMaterial
+          color="#ffb15e"
+          emissive="#ff7418"
+          emissiveIntensity={1.1}
+          transparent
+          opacity={0.42}
+          depthWrite={false}
+          roughness={0.45}
+        />
+      </mesh>
+      <instancedMesh ref={drops} args={[dropGeo, dropMat, dropCount]} frustumCulled={false} renderOrder={7} />
+      <HeatLight method={method} flowOn={flowOn} />
+    </group>
+  );
+}
+
+function HeatLight({ method, flowOn }: { method: MethodId; flowOn: boolean }) {
+  if (!flowOn) return null;
+  const color = method === "electric" ? "#7ec8ff" : method === "solvent" ? "#c9b0ff" : "#ff8a32";
+  return <pointLight position={[20, -11, 1.5]} color={color} intensity={4} distance={28} />;
+}

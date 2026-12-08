@@ -68,7 +68,8 @@ function AuthPage({ path }: { path: string }) {
           String(data.get("password")),
         );
         await api.profile();
-        navigate("/portal");
+        const next = new URLSearchParams(location.search).get("next");
+        navigate(next === "/explorer" ? "/explorer" : "/portal");
       }
     } catch (e) {
       setError(errorMessage(e));

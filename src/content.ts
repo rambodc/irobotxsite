@@ -149,4 +149,9 @@ export const metadata = {
     title: "Contact iRobotX | Start a Project",
     description: description.contact,
   },
+  "/explorer": {
+    title: "Oil Sands Well Explorer | iRobotX",
+    description:
+      "A guided look at the life of an Alberta oil sands SAGD well, from the lease to production and reclamation.",
+  },
 };

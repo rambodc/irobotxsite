@@ -238,3 +238,23 @@ test.describe("immersive home", () => {
       expect(errors).toEqual([]);
     });
 });
+
+test("oil sands explorer is public on a desktop and gated on a phone", async ({ page }) => {
+  test.setTimeout(90000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/explorer");
+  await expect(page.getByRole("heading", { name: "Open this on a desktop" })).toBeVisible();
+  await expect(page.getByText("Land & lease")).toBeVisible();
+  await expect(page.locator("canvas")).toHaveCount(0);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/explorer");
+  await expect(page.getByRole("heading", { name: "Land & lease" })).toBeVisible();
+  await expect(page.locator("canvas")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Ask about this well" })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Your notes" })).toBeDisabled();
+  await page.getByRole("button", { name: "Next stage" }).click();
+  await expect(page.getByRole("heading", { name: "Exploration & site prep" })).toBeVisible();
+  expect(errors).toEqual([]);
+});

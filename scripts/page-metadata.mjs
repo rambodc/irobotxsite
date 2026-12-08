@@ -1,5 +1,8 @@
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { about, company, contact, experience, metadata } from "../src/content.ts";
+const explorerCopy = JSON.parse(
+  readFileSync(new URL("../src/mini-apps/explorer/fallback.json", import.meta.url), "utf8"),
+);
 const base = readFileSync("dist/index.html", "utf8");
 const escape = (value) =>
   value
@@ -78,6 +81,11 @@ const bodies = {
     `<p class="pre-eyebrow">${t(contact.eyebrow)}</p><h1>${t(contact.headline)}</h1><p>${t(contact.intro)}</p><h2>How to reach us</h2><dl>${contact.details
       .map((d) => `<dt>${t(d.label)}</dt><dd>${d.href ? `<a href="${d.href}">${t(d.value)}</a>` : t(d.value)}</dd>`)
       .join("")}</dl>`,
+  "/explorer": () =>
+    `<p class="pre-eyebrow">Oil Sands Well Explorer</p><h1>The life of a SAGD well, from the lease to the land again.</h1><p>A desktop walkthrough of an Alberta oil sands well. The 3D model opens on a larger screen. The stages below are the story.</p>` +
+    Object.values(explorerCopy)
+      .map((stage) => `<section><h2>${t(stage.title)}</h2><p>${t(stage.caption)}</p></section>`)
+      .join(""),
 };
 const preStyle = `<style>.pre{max-width:860px;margin:0 auto;padding:110px 24px 60px;color:#c9d6e6;font:16px/1.6 Inter,system-ui,sans-serif}.pre h1{color:#fff;font-size:clamp(34px,6vw,60px);line-height:1.05;font-weight:500;margin:.3em 0}.pre h2{color:#fff;font-weight:500;margin:1.6em 0 .3em}.pre a{color:#9fd0ff}.pre-header{position:absolute;top:24px;left:24px;right:24px;display:flex;justify-content:space-between}.pre-header nav{display:flex;gap:18px}.pre-logo{font-weight:600}.pre-eyebrow{letter-spacing:.2em;text-transform:uppercase;font-size:12px}.pre-footer{margin-top:60px;font-size:13px}</style>`;
 for (const [route, page] of Object.entries(metadata)) {

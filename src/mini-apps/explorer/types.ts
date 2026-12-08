@@ -40,6 +40,8 @@ export type HotspotAnchor = {
   position: [number, number, number];
   /** Hidden while the underground cutaway is off. */
   underground?: boolean;
+  /** Only shown from regional altitude, not once the camera is on the pad. */
+  high?: boolean;
 };
 
 /**

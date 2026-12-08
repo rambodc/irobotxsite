@@ -1,8 +1,9 @@
 import { useEffect, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
-import { Spherical, Vector3 } from "three";
+import { Fog, PerspectiveCamera, Spherical, Vector3 } from "three";
 import type { CameraPose } from "../types";
 import { clamp } from "../world";
+import { detailFromHeight, siteDetail } from "./detail";
 
 export function CameraRig({
   pose,
@@ -17,7 +18,7 @@ export function CameraRig({
   snap: number;
   onReady: () => void;
 }) {
-  const { camera, gl } = useThree();
+  const { camera, gl, scene } = useThree();
   const pausedRef = useRef(paused);
   const ready = useRef(false);
   const orbit = useRef({ az: 0, el: 0, dist: 1 });
@@ -106,6 +107,23 @@ export function CameraRig({
     offset.current.setFromSpherical(spherical.current);
     camera.position.copy(rig.target).add(offset.current);
     camera.lookAt(rig.target);
+    const height = camera.position.y;
+    siteDetail.current = detailFromHeight(height);
+    const distance = Math.max(camera.position.distanceTo(rig.target), 1);
+    if (camera instanceof PerspectiveCamera) {
+      camera.near = Math.min(4, Math.max(0.2, distance * 0.0015));
+      camera.far = Math.min(2_500_000, Math.max(distance * 15, 12_000));
+      camera.updateProjectionMatrix();
+    }
+    if (scene.fog instanceof Fog) {
+      if (height > 800) {
+        scene.fog.near = height * 0.55;
+        scene.fog.far = Math.max(height * 12, 20_000);
+      } else {
+        scene.fog.near = 40;
+        scene.fog.far = 2800;
+      }
+    }
 
     if (!perf.current.dropped) {
       perf.current.acc += dt;

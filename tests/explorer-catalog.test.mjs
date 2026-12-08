@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import { isExplorerBlocked } from "../src/mini-apps/explorer/device.ts";
 import { stagesInOrder } from "../src/mini-apps/explorer/stages/index.ts";
-import { sampleWell, wellPhase } from "../src/mini-apps/explorer/world.ts";
+import { tileGroundMetres } from "../src/mini-apps/explorer/scene/map.ts";
+import { INJECTOR_Y, LATERAL, PRODUCER_Y, sampleWell, wellPhase } from "../src/mini-apps/explorer/world.ts";
 
 const fallback = JSON.parse(
   readFileSync(new URL("../src/mini-apps/explorer/fallback.json", import.meta.url), "utf8"),
@@ -43,7 +44,13 @@ test("the well pair stays stacked and the phase names follow the bit", () => {
   const producer = sampleWell("producer", 0, 20);
   const injector = sampleWell("injector", 0, 20);
   const last = 19 * 3;
-  expect(injector[last + 1]).toBeGreaterThan(producer[last + 1]);
+  expect(injector[last + 1] - producer[last + 1]).toBe(5);
+  expect(INJECTOR_Y - PRODUCER_Y).toBe(5);
+  expect(producer[last]).toBeGreaterThan(800);
+  expect(producer[last]).toBeLessThan(LATERAL + 400);
+  expect(producer[last + 1]).toBeLessThan(-300);
+  expect(tileGroundMetres()).toBeGreaterThan(70_000);
+  expect(tileGroundMetres()).toBeLessThan(110_000);
   expect(wellPhase(0)).toBe("Ready to drill");
   expect(wellPhase(0.2)).toBe("Vertical section");
   expect(wellPhase(0.45)).toBe("Building the curve");

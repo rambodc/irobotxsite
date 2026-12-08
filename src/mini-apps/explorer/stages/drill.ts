@@ -6,7 +6,7 @@ registerStage({
   order: 2,
   preferCutaway: true,
   tools: ["cutaway", "drill"],
-  camera: { position: [14, 5, 18], target: [2, -6, -2] },
+  camera: { position: [80, 36, 130], target: [12, 10, 0] },
   features: {
     regions: 0,
     lease: 0.35,

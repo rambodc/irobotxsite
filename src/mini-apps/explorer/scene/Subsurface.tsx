@@ -43,7 +43,7 @@ export function Subsurface({ features, cutaway, steer, drillRef, method, year, f
             which="producer"
             color="#ff8c38"
             emissive="#ff5a12"
-            radius={0.18}
+            radius={1.15}
             steer={steer}
             mode={features.wells}
             drillRef={drillRef}
@@ -52,7 +52,7 @@ export function Subsurface({ features, cutaway, steer, drillRef, method, year, f
             which="injector"
             color="#ffd27a"
             emissive="#ffb03a"
-            radius={0.15}
+            radius={1.05}
             steer={steer}
             mode={features.wells}
             drillRef={drillRef}
@@ -69,21 +69,19 @@ export function Subsurface({ features, cutaway, steer, drillRef, method, year, f
 }
 
 function Strata() {
+  const x = 520;
+  const z = -90;
+  const width = 1400;
+  const depth = 220;
   return (
     <group>
-      <Slab top={-0.15} bottom={-5.3} color="#6b5344" emissive="#2a1c14" intensity={0.12} opacity={0.78} order={1} />
-      <Slab top={-5.3} bottom={-8.45} color="#3c5162" emissive="#16324d" intensity={0.4} opacity={0.8} order={2} />
-      <Slab top={-8.45} bottom={-14.5} color="#e3943a" emissive="#ff7418" intensity={0.95} opacity={0.5} order={3} />
-      <Slab top={-14.5} bottom={-21.5} color="#171c22" emissive="#05070a" intensity={0.05} opacity={0.9} order={1} />
-      <mesh position={[14, -11.5, 0.2]} renderOrder={4}>
-        <planeGeometry args={[62, 6]} />
-        <meshBasicMaterial
-          color="#ff9a3a"
-          transparent
-          opacity={0.28}
-          depthWrite={false}
-          blending={AdditiveBlending}
-        />
+      <Slab top={-1} bottom={-280} color="#6b5344" emissive="#2a1c14" intensity={0.08} opacity={0.82} order={1} x={x} z={z} width={width} depth={depth} />
+      <Slab top={-280} bottom={-350} color="#3c5162" emissive="#16324d" intensity={0.25} opacity={0.84} order={2} x={x} z={z} width={width} depth={depth} />
+      <Slab top={-350} bottom={-440} color="#e3943a" emissive="#ff7418" intensity={0.7} opacity={0.55} order={3} x={x} z={z} width={width} depth={depth} />
+      <Slab top={-440} bottom={-560} color="#171c22" emissive="#05070a" intensity={0.04} opacity={0.9} order={1} x={x} z={z} width={width} depth={depth} />
+      <mesh position={[560, -395, 20]} renderOrder={4}>
+        <planeGeometry args={[1100, 90]} />
+        <meshBasicMaterial color="#ff9a3a" transparent opacity={0.22} depthWrite={false} blending={AdditiveBlending} />
       </mesh>
     </group>
   );
@@ -97,6 +95,10 @@ function Slab({
   intensity,
   opacity,
   order,
+  x,
+  z,
+  width,
+  depth,
 }: {
   top: number;
   bottom: number;
@@ -105,11 +107,15 @@ function Slab({
   intensity: number;
   opacity: number;
   order: number;
+  x: number;
+  z: number;
+  width: number;
+  depth: number;
 }) {
   const height = top - bottom;
   return (
-    <mesh position={[14, (top + bottom) / 2, -18]} renderOrder={order}>
-      <boxGeometry args={[62, height, 36.3]} />
+    <mesh position={[x, (top + bottom) / 2, z]} renderOrder={order}>
+      <boxGeometry args={[width, height, depth]} />
       <meshStandardMaterial
         color={color}
         emissive={emissive}
@@ -240,12 +246,12 @@ function writeSegments(mesh: InstancedMesh | null, samples: Float32Array, segmen
 function Liners({ strength }: { strength: number }) {
   return (
     <group>
-      <mesh position={[BUILD_X + LATERAL / 2, PRODUCER_Y, -0.65]} rotation={[0, 0, Math.PI / 2]}>
-        <cylinderGeometry args={[0.32, 0.32, LATERAL, 8, 1, true]} />
+      <mesh position={[BUILD_X + LATERAL / 2, PRODUCER_Y, 0]} rotation={[0, 0, Math.PI / 2]}>
+        <cylinderGeometry args={[1.7, 1.7, LATERAL, 8, 1, true]} />
         <meshBasicMaterial color="#d9f6ff" wireframe transparent opacity={0.8 * strength} />
       </mesh>
-      <mesh position={[BUILD_X + LATERAL / 2, INJECTOR_Y, -0.65]} rotation={[0, 0, Math.PI / 2]}>
-        <cylinderGeometry args={[0.26, 0.26, LATERAL, 8, 1, true]} />
+      <mesh position={[BUILD_X + LATERAL / 2, INJECTOR_Y, 0]} rotation={[0, 0, Math.PI / 2]}>
+        <cylinderGeometry args={[1.45, 1.45, LATERAL, 8, 1, true]} />
         <meshBasicMaterial color="#ffe3b0" wireframe transparent opacity={0.7 * strength} />
       </mesh>
     </group>
@@ -254,8 +260,8 @@ function Liners({ strength }: { strength: number }) {
 
 function Wellheads({ strength }: { strength: number }) {
   const heads: [number, string][] = [
-    [-2.55, "#c24b34"],
-    [-1.65, "#e0a15a"],
+    [-4, "#c24b34"],
+    [4, "#e0a15a"],
   ];
   return (
     <group>
@@ -326,23 +332,23 @@ function Recovery({ method, year, flowOn }: { method: MethodId; year: number; fl
       const amount = glow.current;
       if (method === "electric") {
         mesh.visible = amount > 0.02;
-        mesh.position.set(BUILD_X + LATERAL / 2, PRODUCER_Y, -0.65);
-        mesh.scale.set(LATERAL * 0.5, 0.28, 0.28);
+        mesh.position.set(BUILD_X + LATERAL / 2, PRODUCER_Y, 0);
+        mesh.scale.set(LATERAL * 0.48, 2.2, 2.2);
         const material = mesh.material as MeshStandardMaterial;
         material.color.set("#7ec8ff");
         material.emissive.set("#3aa0ff");
       } else if (method === "css") {
         mesh.visible = amount > 0.02;
-        mesh.position.set(0.4, -6.2, -2);
-        mesh.scale.setScalar(0.6 + amount * 5.2);
+        mesh.position.set(20, -220, 0);
+        mesh.scale.setScalar(18 + amount * 55);
         const material = mesh.material as MeshStandardMaterial;
         material.color.set("#ffb15e");
         material.emissive.set("#ff7a22");
       } else {
         mesh.visible = amount > 0.02;
-        const width = (method === "solvent" ? 16 : 14) * amount + 1.2;
-        mesh.position.set(BUILD_X + width * 0.32, (PRODUCER_Y + INJECTOR_Y) / 2, -0.65);
-        mesh.scale.set(width, 0.85 + amount * 2.3, 1.3 + amount * 3.6);
+        const length = (0.2 + amount * 0.75) * LATERAL;
+        mesh.position.set(BUILD_X + length * 0.35, (PRODUCER_Y + INJECTOR_Y) / 2, 0);
+        mesh.scale.set(length, 8 + amount * 26, 10 + amount * 24);
         const material = mesh.material as MeshStandardMaterial;
         material.color.set(method === "solvent" ? "#d7c2ff" : "#ffb15e");
         material.emissive.set(method === "solvent" ? "#9a78e0" : "#ff7418");
@@ -359,9 +365,9 @@ function Recovery({ method, year, flowOn }: { method: MethodId; year: number; fl
       dummy.position.set(
         BUILD_X + along * LATERAL * reach,
         INJECTOR_Y + (PRODUCER_Y - INJECTOR_Y) * fall,
-        -0.65,
+        0,
       );
-      dummy.scale.setScalar(show ? 0.14 : 0.0001);
+      dummy.scale.setScalar(show ? 0.7 : 0.0001);
       dummy.updateMatrix();
       field.setMatrixAt(index, dummy.matrix);
     }
@@ -391,5 +397,5 @@ function Recovery({ method, year, flowOn }: { method: MethodId; year: number; fl
 function HeatLight({ method, flowOn }: { method: MethodId; flowOn: boolean }) {
   if (!flowOn) return null;
   const color = method === "electric" ? "#7ec8ff" : method === "solvent" ? "#c9b0ff" : "#ff8a32";
-  return <pointLight position={[20, -11, 1.5]} color={color} intensity={4} distance={28} />;
+  return <pointLight position={[650, -390, 30]} color={color} intensity={80} distance={500} />;
 }

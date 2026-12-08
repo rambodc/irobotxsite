@@ -1,19 +1,19 @@
 /**
- * Visual-world constants shared by stage modules and the scene.
+ * Scene constants in metres. 1 unit = 1 metre, shared with the satellite tiles.
  * No three.js imports here, so the shell can load this without the 3D bundle.
  *
- * The injector sits 1.7 world units above the producer. That gap stands in for
- * the roughly 5 metres between a SAGD pair; it is exaggerated so the two wells
- * stay readable. Nothing in this file is a measured depth or distance.
+ * Christina Lake SAGD pay is a few hundred metres down. The producer sits at
+ * 400 m. The injector is 5 m above it. The horizontal run is 900 m.
  */
 
 export type WellId = "producer" | "injector";
 
-export const PRODUCER_Y = -12.2;
-export const INJECTOR_Y = -10.5;
-export const BUILD_X = 8;
-export const LATERAL = 30;
-export const KICKOFF_LIFT = 5.2;
+export const PRODUCER_Y = -400;
+export const INJECTOR_Y = -395;
+export const BUILD_X = 250;
+export const LATERAL = 900;
+export const KICKOFF_LIFT = 250;
+export const PAD = { cx: 60, length: 200, width: 150 };
 
 export const REGIONS = [
   { id: "athabasca", label: "Athabasca", x: 2, z: -12, rx: 22, rz: 15, color: "#e2c16a" },
@@ -22,48 +22,45 @@ export const REGIONS = [
 ] as const;
 
 export const LEASE: readonly [number, number][] = [
-  [-16, -12],
-  [-8, -18],
-  [12, -16],
-  [22, -8],
-  [18, 6],
-  [4, 12],
-  [-12, 8],
-  [-18, -2],
+  [-90, -140],
+  [220, -160],
+  [260, 30],
+  [190, 170],
+  [-50, 160],
+  [-140, 10],
 ];
 
 export const SEISMIC: readonly { z: number; x0: number; x1: number }[] = [
-  { z: -14, x0: -20, x1: 24 },
-  { z: -8, x0: -18, x1: 26 },
-  { z: -2, x0: -16, x1: 22 },
-  { z: 4, x0: -14, x1: 16 },
+  { z: -180, x0: -120, x1: 300 },
+  { z: -30, x0: -60, x1: 340 },
+  { z: 110, x0: -80, x1: 280 },
 ];
 
 export const CORES: readonly [number, number][] = [
-  [7, -4],
-  [-5, -9],
+  [140, -170],
+  [30, 190],
 ];
 
-/** Label anchors. Keep these aligned with fallback.json hotspot ids. */
+/** Label anchors, in metres. Keep these aligned with fallback.json hotspot ids. */
 export const SPOT = {
-  athabasca: [2, 3.5, -12],
-  "cold-lake": [34, 3.2, 6],
-  "peace-river": [-34, 3.2, 2],
-  lease: [14, 2.2, 2],
-  seismic: [-6, 1.6, -8],
-  core: [7, 2.2, -4],
-  pad: [0, 1.6, -2],
-  rig: [1.2, 11, -2.2],
-  "well-pair": [18, -11.2, -0.6],
-  layers: [-4, -7.2, 0.4],
-  liner: [26, -12.2, -0.6],
-  wellhead: [0.2, 2.4, -2.1],
-  chamber: [20, -11.2, -0.5],
-  producer: [32, -12.2, -0.7],
-  injector: [32, -10.5, -0.7],
-  "steam-plant": [-18, 5.5, -14],
-  water: [-10, 3.2, -16],
-  land: [-8, 2.4, 2],
+  athabasca: [0, 40, -18000],
+  "cold-lake": [42000, 40, 28000],
+  "peace-river": [-90000, 40, -15000],
+  lease: [80, 12, 30],
+  seismic: [40, 8, -180],
+  core: [140, 10, -170],
+  pad: [60, 8, 0],
+  rig: [8, 28, 6],
+  "well-pair": [700, -397, 0],
+  layers: [200, -200, 8],
+  liner: [700, -400, 0],
+  wellhead: [4, 4, 0],
+  chamber: [650, -390, 0],
+  producer: [1000, -400, 0],
+  injector: [1000, -395, 0],
+  "steam-plant": [-95, 16, -50],
+  water: [-70, 8, -70],
+  land: [40, 6, 90],
 } as const satisfies Record<string, readonly [number, number, number]>;
 
 function at(id: keyof typeof SPOT): [number, number, number] {
@@ -96,20 +93,9 @@ export function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value));
 }
 
-function smoothstep(t: number) {
-  const x = clamp(t, 0, 1);
-  return x * x * (3 - 2 * x);
-}
-
-/** Ground height. `pad` 0–1 flattens a gravel workspace around the rig. */
+/** The satellite photo is the ground, so surface gear sits at y = 0. */
 export function terrainHeight(x: number, z: number, pad: number) {
-  const hills =
-    Math.sin(x * 0.08) * Math.cos(z * 0.07) * 1.25 +
-    Math.sin(x * 0.03 + z * 0.045) * 0.8 +
-    Math.cos(z * 0.12 + x * 0.01) * 0.28;
-  const distance = Math.hypot(x, z + 2);
-  const flat = smoothstep(1 - clamp((distance - 8) / 9, 0, 1));
-  return hills * (1 - flat * pad) + flat * pad * 0.05;
+  return Number.isFinite(x + z + pad) ? 0 : 0;
 }
 
 /**
@@ -119,8 +105,8 @@ export function terrainHeight(x: number, z: number, pad: number) {
 export function sampleWell(which: WellId, steer: number, steps = 72) {
   const yLat = which === "producer" ? PRODUCER_Y : INJECTOR_Y;
   const kick = yLat + KICKOFF_LIFT;
-  const zHead = which === "producer" ? -2.55 : -1.65;
-  const zLat = -0.65;
+  const zHead = which === "producer" ? -4 : 4;
+  const zLat = 0;
   const bend = clamp(steer, -1, 1);
   const out = new Float32Array(steps * 3);
   for (let i = 0; i < steps; i++) {
@@ -138,7 +124,7 @@ export function sampleWell(which: WellId, steer: number, steps = 72) {
       const along = (t - 0.56) / 0.44;
       x = BUILD_X + LATERAL * along;
       y = yLat;
-      z += bend * along * 4.2;
+      z += bend * along * 40;
     }
     out[i * 3] = x;
     out[i * 3 + 1] = y;

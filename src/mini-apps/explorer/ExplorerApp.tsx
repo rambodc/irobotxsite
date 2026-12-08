@@ -247,8 +247,8 @@ export default function ExplorerApp() {
   const pose = arrived ? stage.camera : opening === "zoom" && !flying ? ZOOM_POSE : flying ? stage.camera : SATELLITE_POSE;
   const hotspots = !arrived
     ? [
-        { id: "fort-mcmurray", title: "Fort McMurray", position: placeOnMap(48, 78, 8) },
-        { id: "christina-lake", title: "Christina Lake", position: placeOnMap(49, 80, 8) },
+        { id: "fort-mcmurray", title: "Fort McMurray", position: placeOnMap(48, 78, 40) },
+        { id: "well-pad", title: "Well pad", position: [60, 40, 0] as [number, number, number] },
       ]
     : stage.hotspots
         .filter((anchor) => state.cutaway || !anchor.underground)
@@ -256,6 +256,7 @@ export default function ExplorerApp() {
           id: anchor.id,
           position: anchor.position,
           title: copy.hotspots.find((item) => item.id === anchor.id)?.title ?? anchor.id,
+          high: anchor.high,
         }));
 
   if (!desktop) return <DesktopGate content={content} />;
@@ -275,7 +276,7 @@ export default function ExplorerApp() {
               <ExplorerScene
                 stageId={state.stage}
                 pose={pose}
-                showMap={!arrived && opening !== "site"}
+                showMap
                 revealSite={arrived || flying || opening === "zoom"}
                 snap={snap}
                 paused={state.paused}
@@ -295,10 +296,10 @@ export default function ExplorerApp() {
                     });
                     return;
                   }
-                  if (id === "christina-lake") {
+                  if (id === "well-pad") {
                     setPanel({
-                      title: "Christina Lake",
-                      body: "An oil sands area in this region. The well pad we drop into is a sketch placed here, not a real lease.",
+                      title: "Well pad",
+                      body: "A sketched pad near Christina Lake, about the size of a real SAGD pad. It is not a real lease.",
                     });
                     return;
                   }

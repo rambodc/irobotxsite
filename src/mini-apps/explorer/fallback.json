@@ -14,7 +14,7 @@
       {
         "id": "athabasca",
         "title": "Athabasca",
-        "body": "One of Alberta’s three oil sands regions, drawn here as a simple patch. This is not a map to scale."
+        "body": "One of Alberta’s three oil sands regions. This satellite view sits inside it."
       },
       {
         "id": "cold-lake",
@@ -66,7 +66,7 @@
     "title": "Drilling",
     "kicker": "Stage 3",
     "caption": "A rig drills down, turns, and runs sideways. A SAGD pair is two wells, one above the other.",
-    "detail": "Hold the drill control to place the pair yourself. The upper well will carry steam. The lower well will collect oil. In the reservoir they stay about 5 metres apart. The picture exaggerates that gap so the two paths stay easy to see.",
+    "detail": "Hold the drill control to place the pair yourself. The upper well will carry steam. The lower well will collect oil. In the reservoir they stay about 5 metres apart.",
     "steps": [
       "Drill the vertical section",
       "Build the curve",

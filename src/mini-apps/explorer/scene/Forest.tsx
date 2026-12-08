@@ -1,9 +1,9 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { Color, ConeGeometry, CylinderGeometry, InstancedMesh, MeshStandardMaterial, Object3D } from "three";
-import { terrainHeight } from "../world";
+import { PAD } from "../world";
 import { CUT, NO_CUT } from "./clip";
 
-type Spot = { x: number; z: number; scale: number; rot: number; shade: number; young: boolean };
+type Spot = { x: number; z: number; height: number; radius: number; rot: number; shade: number; young: boolean };
 
 export function Forest({
   pad,
@@ -42,21 +42,20 @@ export function Forest({
     const dummy = new Object3D();
     const color = new Color();
     let count = 0;
+    const keepClear = pad > 0.35 || clear > 0;
     for (const spot of spots) {
-      const distance = Math.hypot(spot.x, spot.z + 2);
+      const onPad =
+        Math.abs(spot.x - PAD.cx) < PAD.length / 2 + 15 && Math.abs(spot.z) < PAD.width / 2 + 12;
       if (spot.young) {
-        if (reclaim < 0.5 || distance > 12) continue;
-      } else if (distance < clear) continue;
-      const ground = terrainHeight(spot.x, spot.z, pad);
-      const height = spot.young ? 1.55 : 2.2 + spot.scale * 2.1;
-      const radius = spot.young ? 0.42 : 0.62 + spot.scale * 0.38;
-      dummy.position.set(spot.x, ground + 0.42 + height / 2, spot.z);
+        if (reclaim < 0.5) continue;
+      } else if (keepClear && onPad) continue;
+      dummy.position.set(spot.x, spot.height / 2, spot.z);
       dummy.rotation.set(0, spot.rot, 0);
-      dummy.scale.set(radius, height, radius);
+      dummy.scale.set(spot.radius, spot.height, spot.radius);
       dummy.updateMatrix();
       crowns.setMatrixAt(count, dummy.matrix);
-      dummy.position.set(spot.x, ground + 0.32, spot.z);
-      dummy.scale.set(spot.young ? 0.1 : 0.14, spot.young ? 0.55 : 0.85, spot.young ? 0.1 : 0.16);
+      dummy.position.set(spot.x, 1.1, spot.z);
+      dummy.scale.set(0.22, 2.2, 0.22);
       dummy.updateMatrix();
       trunkMesh.setMatrixAt(count, dummy.matrix);
       color.set(spot.young ? "#86c56a" : "#1d3d28");
@@ -83,22 +82,30 @@ function buildSpots() {
   const rand = mulberry32(11);
   const spots: Spot[] = [];
   let guard = 0;
-  while (spots.length < 150 && guard < 4000) {
+  while (spots.length < 120 && guard < 5000) {
     guard += 1;
-    const x = (rand() * 2 - 1) * 52;
-    const z = (rand() * 2 - 1) * 46;
-    if (Math.hypot(x, z + 2) < 3.2) continue;
-    spots.push({ x, z, scale: 0.55 + rand() * 0.7, rot: rand() * Math.PI, shade: rand(), young: false });
-  }
-  for (let i = 0; i < 28; i++) {
-    const angle = rand() * Math.PI * 2;
-    const radius = 2 + rand() * 9;
+    const x = PAD.cx + (rand() * 2 - 1) * 460;
+    const z = (rand() * 2 - 1) * 400;
+    if (Math.hypot(x - PAD.cx, z) < 100) continue;
+    if (Math.hypot(x - PAD.cx, z) > 480) continue;
     spots.push({
-      x: Math.cos(angle) * radius,
-      z: -2 + Math.sin(angle) * radius,
-      scale: 0.8,
+      x,
+      z,
+      height: 15 + rand() * 10,
+      radius: 2 + rand(),
       rot: rand() * Math.PI,
-      shade: 0.6,
+      shade: rand(),
+      young: false,
+    });
+  }
+  for (let i = 0; i < 22; i++) {
+    spots.push({
+      x: PAD.cx - 40 + rand() * 120,
+      z: -40 + rand() * 80,
+      height: 5 + rand() * 4,
+      radius: 1.1,
+      rot: rand() * Math.PI,
+      shade: 0.7,
       young: true,
     });
   }

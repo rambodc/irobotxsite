@@ -1,9 +1,18 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { CanvasTexture, Mesh, MeshBasicMaterial, SRGBColorSpace } from "three";
-import { MAP, esriTileUrl, mapPlanePosition } from "./map";
+import { CUT, NO_CUT } from "./clip";
+import { INSET, MAP, esriTileUrl, insetOrigin, insetSize, mapPlanePosition, mapSize } from "./map";
 
-export function Satellite({ show, onReady }: { show: boolean; onReady: () => void }) {
+export function Satellite({
+  show,
+  cutaway,
+  onReady,
+}: {
+  show: boolean;
+  cutaway: boolean;
+  onReady: () => void;
+}) {
   const mesh = useRef<Mesh>(null);
   const material = useMemo(
     () =>
@@ -12,6 +21,16 @@ export function Satellite({ show, onReady }: { show: boolean; onReady: () => voi
         transparent: true,
         opacity: 1,
         depthWrite: false,
+      }),
+    [],
+  );
+  const insetMaterial = useMemo(
+    () =>
+      new MeshBasicMaterial({
+        color: "#6d7c68",
+        transparent: true,
+        opacity: 1,
+        depthWrite: true,
       }),
     [],
   );
@@ -40,6 +59,25 @@ export function Satellite({ show, onReady }: { show: boolean; onReady: () => voi
         );
       }
     }
+    const insetCanvas = document.createElement("canvas");
+    insetCanvas.width = INSET.n * 256;
+    insetCanvas.height = INSET.n * 256;
+    const insetContext = insetCanvas.getContext("2d");
+    const origin = insetOrigin();
+    if (insetContext) {
+      for (let col = 0; col < INSET.n; col++) {
+        for (let row = 0; row < INSET.n; row++) {
+          const url = esriTileUrl(origin.x + col, origin.y + row, INSET.z);
+          jobs.push(
+            loadImage(url)
+              .then((image) => {
+                if (live) insetContext.drawImage(image, col * 256, row * 256);
+              })
+              .catch(() => undefined),
+          );
+        }
+      }
+    }
     Promise.all(jobs).then(() => {
       if (!live) return;
       const texture = new CanvasTexture(canvas);
@@ -49,13 +87,28 @@ export function Satellite({ show, onReady }: { show: boolean; onReady: () => voi
       material.map = texture;
       material.color.set("#ffffff");
       material.needsUpdate = true;
+      if (insetContext) {
+        const insetTexture = new CanvasTexture(insetCanvas);
+        insetTexture.colorSpace = SRGBColorSpace;
+        insetTexture.anisotropy = 8;
+        insetTexture.needsUpdate = true;
+        insetMaterial.map = insetTexture;
+        insetMaterial.color.set("#ffffff");
+        insetMaterial.needsUpdate = true;
+      }
       onReady();
     });
     return () => {
       live = false;
       material.map?.dispose();
+      insetMaterial.map?.dispose();
     };
-  }, [material, onReady]);
+  }, [insetMaterial, material, onReady]);
+
+  useEffect(() => {
+    material.clippingPlanes = cutaway ? CUT : NO_CUT;
+    insetMaterial.clippingPlanes = cutaway ? CUT : NO_CUT;
+  }, [cutaway, material, insetMaterial]);
 
   useFrame((_, dt) => {
     const goal = show ? 1 : 0;
@@ -65,11 +118,19 @@ export function Satellite({ show, onReady }: { show: boolean; onReady: () => voi
   });
 
   const position = mapPlanePosition();
+  const { width, depth } = mapSize();
+  const inset = insetSize();
   return (
-    <mesh ref={mesh} position={position} rotation={[-Math.PI / 2, 0, 0]} renderOrder={-1}>
-      <planeGeometry args={[MAP.width, MAP.depth]} />
-      <primitive object={material} attach="material" />
-    </mesh>
+    <group>
+      <mesh ref={mesh} position={position} rotation={[-Math.PI / 2, 0, 0]} renderOrder={-1}>
+        <planeGeometry args={[width, depth]} />
+        <primitive object={material} attach="material" />
+      </mesh>
+      <mesh position={[0, 0.08, 0]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={-1}>
+        <planeGeometry args={[inset.width, inset.depth]} />
+        <primitive object={insetMaterial} attach="material" />
+      </mesh>
+    </group>
   );
 }
 

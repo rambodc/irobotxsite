@@ -6,7 +6,7 @@ registerStage({
   order: 0,
   preferCutaway: false,
   tools: ["cutaway"],
-  camera: { position: [18, 46, 48], target: [2, 0, -6] },
+  camera: { position: [280, 190, 340], target: [60, 0, 0] },
   features: {
     regions: 1,
     lease: 1,
@@ -26,6 +26,7 @@ registerStage({
     ...REGIONS.map((region) => ({
       id: region.id,
       position: ANCHOR[region.id],
+      high: true,
     })),
     { id: "lease", position: ANCHOR.lease },
   ],

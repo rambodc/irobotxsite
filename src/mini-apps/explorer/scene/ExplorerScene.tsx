@@ -1,8 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import {
   BackSide,
   EquirectangularReflectionMapping,
+  Group,
+  Mesh,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
   PCFSoftShadowMap,
   PMREMGenerator,
   Vector3,
@@ -12,17 +16,18 @@ import { RGBELoader } from "three/examples/jsm/loaders/RGBELoader.js";
 import { stageById } from "../stages";
 import type { CameraPose, MethodId, StageId } from "../types";
 import { CameraRig } from "./CameraRig";
+import { siteDetail } from "./detail";
 import { Forest } from "./Forest";
 import { MapsProvider } from "./maps";
 import { Satellite } from "./Satellite";
 import { Subsurface } from "./Subsurface";
 import { Surface } from "./Surface";
-import { Terrain } from "./Terrain";
 
 export type SceneHotspot = {
   id: string;
   title: string;
   position: [number, number, number];
+  high?: boolean;
 };
 
 type Props = {
@@ -53,9 +58,9 @@ export default function ExplorerScene(props: Props) {
       <Canvas
         className="ex-canvas"
         dpr={[1, 1.5]}
-        camera={{ fov: 38, near: 0.35, far: 900, position: props.pose.position }}
+        camera={{ fov: 38, near: 2, far: 2_000_000, position: props.pose.position }}
         shadows
-        gl={{ antialias: true, powerPreference: "high-performance", alpha: false }}
+        gl={{ antialias: true, powerPreference: "high-performance", alpha: false, logarithmicDepthBuffer: true }}
         onCreated={({ gl }) => {
           gl.localClippingEnabled = true;
           gl.shadowMap.enabled = true;
@@ -74,12 +79,12 @@ export default function ExplorerScene(props: Props) {
           color="#fff3e2"
           shadow-mapSize-width={1024}
           shadow-mapSize-height={1024}
-          shadow-camera-near={4}
-          shadow-camera-far={90}
-          shadow-camera-left={-28}
-          shadow-camera-right={28}
-          shadow-camera-top={28}
-          shadow-camera-bottom={-28}
+          shadow-camera-near={8}
+          shadow-camera-far={180}
+          shadow-camera-left={-90}
+          shadow-camera-right={90}
+          shadow-camera-top={90}
+          shadow-camera-bottom={-90}
           shadow-bias={-0.0006}
         />
         <directionalLight position={[-18, 14, -12]} intensity={0.18} color="#b7cbe4" />
@@ -90,10 +95,10 @@ export default function ExplorerScene(props: Props) {
           snap={props.snap}
           onReady={props.onReady}
         />
-        <MapLayer show={props.showMap} onReady={props.onMapReady} />
-        {props.revealSite && (
+        <MapLayer show={props.showMap} cutaway={props.cutaway} onReady={props.onMapReady} />
+        <PadMarker />
+        <SiteLod>
           <MapsProvider>
-            <Terrain pad={stage.features.pad} reclaim={stage.features.reclaim} cutaway={props.cutaway} />
             <Forest
               pad={stage.features.pad}
               clear={stage.features.clear}
@@ -111,7 +116,7 @@ export default function ExplorerScene(props: Props) {
               flowOn={props.flowOn}
             />
           </MapsProvider>
-        )}
+        </SiteLod>
         <ProjectHotspots hotspots={props.hotspots} refs={refs} />
       </Canvas>
       <div className="ex-hotspots">
@@ -133,11 +138,58 @@ export default function ExplorerScene(props: Props) {
   );
 }
 
-function MapLayer({ show, onReady }: { show: boolean; onReady: () => void }) {
+function MapLayer({ show, cutaway, onReady }: { show: boolean; cutaway: boolean; onReady: () => void }) {
   const keep = useRef(show);
   if (show) keep.current = true;
   if (!keep.current) return null;
-  return <Satellite show={show} onReady={onReady} />;
+  return <Satellite show={show} cutaway={cutaway} onReady={onReady} />;
+}
+
+function PadMarker() {
+  const ref = useRef<Mesh>(null);
+  useFrame(() => {
+    const mesh = ref.current;
+    if (!mesh) return;
+    const detail = siteDetail.current;
+    mesh.visible = detail < 0.9;
+    const material = mesh.material as MeshBasicMaterial;
+    material.opacity = Math.min(1, (1 - detail) * 1.3);
+  });
+  return (
+    <mesh ref={ref} rotation={[-Math.PI / 2, 0, 0]} position={[60, 1.5, 0]}>
+      <planeGeometry args={[200, 150]} />
+      <meshBasicMaterial color="#ffb15a" wireframe transparent opacity={0.9} />
+    </mesh>
+  );
+}
+
+function SiteLod({ children }: { children: ReactNode }) {
+  const ref = useRef<Group>(null);
+  const last = useRef(-1);
+  useFrame(() => {
+    const group = ref.current;
+    if (!group) return;
+    const detail = siteDetail.current;
+    if (Math.abs(detail - last.current) < 0.04 && last.current >= 0) return;
+    last.current = detail;
+    group.visible = detail > 0.04;
+    group.traverse((obj) => {
+      const mesh = obj as Mesh;
+      const material = mesh.material;
+      if (!material) return;
+      const list = Array.isArray(material) ? material : [material];
+      for (const entry of list) {
+        if (!("opacity" in entry)) continue;
+        const item = entry as MeshStandardMaterial;
+        if (item.userData.baseOpacity == null) item.userData.baseOpacity = item.opacity;
+        const base = item.userData.baseOpacity as number;
+        item.opacity = base * detail;
+        item.transparent = detail < 0.97 || base < 0.999;
+        item.depthWrite = detail > 0.85 && base > 0.9;
+      }
+    });
+  });
+  return <group ref={ref}>{children}</group>;
 }
 
 function Hdri() {
@@ -181,7 +233,7 @@ function Hdri() {
 function Sky() {
   return (
     <mesh frustumCulled={false}>
-      <sphereGeometry args={[230, 28, 16]} />
+      <sphereGeometry args={[1_600_000, 28, 16]} />
       <shaderMaterial
         side={BackSide}
         depthWrite={false}
@@ -208,6 +260,11 @@ function ProjectHotspots({
       const element = refs.current[spot.id];
       if (!element) continue;
       point.current.set(spot.position[0], spot.position[1], spot.position[2]).project(camera);
+      const elevated = camera.position.y > 2200;
+      if (spot.high && !elevated) {
+        element.style.visibility = "hidden";
+        continue;
+      }
       const behind = point.current.z > 1;
       const x = (point.current.x * 0.5 + 0.5) * width;
       const y = (-point.current.y * 0.5 + 0.5) * height;

@@ -41,7 +41,7 @@ export function MapsProvider({ children }: { children: ReactNode }) {
     ])
       .then(([gMap, gNor, gRough, sMap, sNor, sRough]) => {
         if (!live) return;
-        for (const texture of [gMap, gNor, gRough]) texture.repeat.set(6, 6);
+        for (const texture of [gMap, gNor, gRough]) texture.repeat.set(22, 16);
         for (const texture of [sMap, sNor, sRough]) texture.repeat.set(2, 2);
         setMaps({
           gravel: { map: gMap, normalMap: gNor, roughnessMap: gRough },
